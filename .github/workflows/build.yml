@@ -23,28 +23,34 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Decode Keystore
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      - name: Generate signing keystore
         run: |
-          echo "$KEYSTORE_B64" | base64 --decode > $GITHUB_WORKSPACE/release.jks
+          keytool -genkeypair \
+            -alias templarkey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -keystore $GITHUB_WORKSPACE/templar.jks \
+            -storepass templar2024 \
+            -keypass templar2024 \
+            -dname "CN=Templar Shield, OU=App, O=Templar, L=San Diego, S=CA, C=US"
 
-      - name: Build Signed Release APK
+      - name: Build Release APK
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/release.jks
-          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PATH: ${{ github.workspace }}/templar.jks
+          KEYSTORE_PASS: templar2024
+          KEY_ALIAS: templarkey
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
-      - name: Find and rename APK
+      - name: Find and Upload APK
         run: |
-          find app/build/outputs/apk/release/ -name "*.apk" | head -5
           APK=$(find app/build/outputs/apk/release/ -name "*.apk" | head -1)
-          cp "$APK" app/build/outputs/apk/release/TemplarShield.apk
+          echo "Found APK: $APK"
+          cp "$APK" TemplarShield.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: TemplarShield-apk
-          path: app/build/outputs/apk/release/TemplarShield.apk
+          path: TemplarShield.apk
           retention-days: 90
