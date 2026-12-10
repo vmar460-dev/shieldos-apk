@@ -36,10 +36,11 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
-      - name: Rename APK
+      - name: Find and rename APK
         run: |
-          mv app/build/outputs/apk/release/app-release.apk \
-             app/build/outputs/apk/release/TemplarShield.apk
+          find app/build/outputs/apk/release/ -name "*.apk" | head -5
+          APK=$(find app/build/outputs/apk/release/ -name "*.apk" | head -1)
+          cp "$APK" app/build/outputs/apk/release/TemplarShield.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
