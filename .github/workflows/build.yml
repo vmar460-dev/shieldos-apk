@@ -19,12 +19,13 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: gradle
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: '8.4'
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew || true
+
+      - name: Generate Gradle wrapper
+        run: |
+          gradle wrapper --gradle-version 8.4 --distribution-type bin || true
 
       - name: Decode Keystore
         env:
@@ -37,7 +38,8 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/release.jks
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: |
+          gradle assembleRelease --no-daemon --no-build-cache --stacktrace
 
       - name: Rename APK
         run: |
