@@ -12,8 +12,8 @@ android {
         applicationId = "com.valente.shieldos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -26,25 +26,10 @@ android {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs.findByName("release")
         }
         debug {
             // applicationIdSuffix = ".debug"  // removed so release APK upgrades cleanly
             isDebuggable = true
-        }
-    }
-
-    signingConfigs {
-        create("release") {
-            // Loaded from environment / GitHub secrets via CI
-            val keystorePath = System.getenv("KEYSTORE_PATH")
-            val keystorePass = System.getenv("KEYSTORE_PASS")
-            if (keystorePath != null && keystorePass != null) {
-                storeFile = file(keystorePath)
-                storePassword = keystorePass
-                keyAlias = System.getenv("KEY_ALIAS") ?: "shieldos"
-                keyPassword = keystorePass
-            }
         }
     }
 
