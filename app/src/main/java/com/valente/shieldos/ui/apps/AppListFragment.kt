@@ -66,11 +66,31 @@ class AppListFragment : Fragment() {
         binding.progressApps.visibility = View.VISIBLE
         viewLifecycleOwner.lifecycleScope.launch {
             allApps = withContext(Dispatchers.IO) {
-                PermissionAnalyzer(requireContext()).getAllAppsInfo()
+                PermissionAnalyzer(requireContext()).getAllAppsInfo().map { app ->
+                    app.copy(purpose = detectPurpose(app.packageName))
+                }
             }
             adapter.submitList(allApps)
             binding.progressApps.visibility = View.GONE
             binding.tvAppCount.text = "${allApps.size} apps analyzed"
+        }
+    }
+
+    private fun detectPurpose(packageName: String): String {
+        val pkg = packageName.lowercase()
+        return when {
+            pkg.startsWith("com.android.") || pkg.startsWith("com.google.android.") -> "System"
+            listOf("bank","pay","wallet","finance","cash","credit").any { pkg.contains(it) } -> "Banking"
+            listOf("message","chat","talk","sms","messenger","signal","whatsapp","telegram").any { pkg.contains(it) } -> "Messaging"
+            listOf("browser","chrome","firefox","safari","opera","edge").any { pkg.contains(it) } -> "Browser"
+            listOf("camera","photo","gallery","picture","snap").any { pkg.contains(it) } -> "Camera/Photos"
+            listOf("shop","amazon","ebay","store","market","commerce").any { pkg.contains(it) } -> "Shopping"
+            listOf("social","facebook","instagram","twitter","tiktok","linkedin","reddit").any { pkg.contains(it) } -> "Social Media"
+            listOf("game","play","puzzle","arcade").any { pkg.contains(it) } -> "Gaming"
+            listOf("music","spotify","podcast","audio","sound").any { pkg.contains(it) } -> "Media"
+            listOf("vpn","security","antivirus","protect").any { pkg.contains(it) } -> "Security"
+            listOf("mail","email","gmail","outlook").any { pkg.contains(it) } -> "Email"
+            else -> "Utility"
         }
     }
 

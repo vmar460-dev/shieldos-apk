@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon foreground: Templar cross pattée with a sword pointing down -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Templar cross -->
+    <path
+        android:fillColor="#C9A84C"
+        android:pathData="M45,30L63,30L57,45L72,39L72,57L57,51L63,66L45,66L51,51L36,57L36,39L51,45z" />
+    <!-- Sword: pommel -->
+    <path
+        android:fillColor="#C9A84C"
+        android:strokeColor="#0A0E1A"
+        android:strokeWidth="1.2"
+        android:pathData="M50.8,23a3.2,3.2 0,1 0,6.4 0a3.2,3.2 0,1 0,-6.4 0z" />
+    <!-- Sword: grip -->
+    <path
+        android:fillColor="#C9A84C"
+        android:strokeColor="#0A0E1A"
+        android:strokeWidth="1.2"
+        android:pathData="M52.4,26h3.2v8h-3.2z" />
+    <!-- Sword: blade -->
+    <path
+        android:fillColor="#C9A84C"
+        android:strokeColor="#0A0E1A"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:pathData="M51.4,37h5.2V79L54,86L51.4,79z" />
+    <!-- Sword: crossguard -->
+    <path
+        android:fillColor="#C9A84C"
+        android:strokeColor="#0A0E1A"
+        android:strokeWidth="1.2"
+        android:pathData="M43,34h22v3.4h-22z" />
+    <!-- Blade fuller -->
+    <path
+        android:strokeColor="#0A0E1A"
+        android:strokeWidth="0.8"
+        android:strokeLineCap="round"
+        android:pathData="M54,40V75" />
+</vector>

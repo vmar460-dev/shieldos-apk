@@ -1,9 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Templar Knight shield: bordered heater shield with a cross pattée cut out of the field -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- Outer rim -->
     <path
-        android:fillColor="@android:color/white"
-        android:pathData="M12,1L3,5v6c0,5.55 3.84,10.74 9,12 5.16,-1.26 9,-6.45 9,-12V5L12,1z" />
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,1L3,5v6c0,5.55 3.84,10.74 9,12 5.16,-1.26 9,-6.45 9,-12V5L12,1zM12,2.32l-7.92,3.52v5.28c0,4.884 3.379,9.451 7.92,10.56 4.541,-1.109 7.92,-5.676 7.92,-10.56v-5.28z" />
+    <!-- Field with Templar cross cut out -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,3.42l-7.02,3.12v4.68c0,4.329 2.995,8.377 7.02,9.36 4.025,-0.983 7.02,-5.031 7.02,-9.36v-4.68zM10.2,6L13.8,6L12.8,10.2L17,9.2L17,12.8L12.8,11.8L13.8,18L10.2,18L11.2,11.8L7,12.8L7,9.2L11.2,10.2z" />
 </vector>

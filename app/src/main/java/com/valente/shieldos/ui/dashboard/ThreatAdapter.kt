@@ -25,12 +25,15 @@ class ThreatAdapter(
             binding.chipSeverity.text = threat.severity.label
 
             val color = when (threat.severity) {
-                ThreatSeverity.CRITICAL -> 0xFFB00020.toInt()
-                ThreatSeverity.HIGH -> 0xFFE65100.toInt()
-                ThreatSeverity.MEDIUM -> 0xFFF57F17.toInt()
-                ThreatSeverity.LOW -> 0xFF388E3C.toInt()
+                ThreatSeverity.CRITICAL -> 0xFFFF3B30.toInt()
+                ThreatSeverity.HIGH -> 0xFFFF9500.toInt()
+                ThreatSeverity.MEDIUM -> 0xFFFFCC00.toInt()
+                ThreatSeverity.LOW -> 0xFF34C759.toInt()
             }
-            binding.chipSeverity.setChipBackgroundColorResource(android.R.color.transparent)
+            // Dark label on the bright badges, white on red
+            binding.chipSeverity.setTextColor(
+                if (threat.severity == ThreatSeverity.CRITICAL) 0xFFFFFFFF.toInt() else 0xFF0A0E1A.toInt()
+            )
             binding.chipSeverity.chipBackgroundColor =
                 android.content.res.ColorStateList.valueOf(color)
             binding.indicatorBar.setBackgroundColor(color)

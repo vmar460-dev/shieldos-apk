@@ -11,5 +11,6 @@ data class AppInfo(
     val requestedPermissions: List<String>,
     val grantedDangerousPermissions: List<String>,
     val riskScore: Int = 0,          // 0–100
-    val riskLabel: String = "Safe"
+    val riskLabel: String = "Safe",
+    val purpose: String = "Unknown"
 )

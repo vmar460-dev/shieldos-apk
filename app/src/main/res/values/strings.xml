@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ShieldOS</string>
+    <string name="app_name">Templar Shield</string>
+    <string name="tagline">Your Digital Knight</string>
     <string name="settings_title">Settings</string>
     <string name="nav_dashboard">Dashboard</string>
     <string name="nav_apps">Apps</string>
@@ -8,8 +9,10 @@
     <string name="scan_now">Scan Now</string>
     <string name="acknowledge_all">Acknowledge All</string>
     <string name="no_threats">No active threats detected</string>
-    <string name="mode_standard">Standard Android</string>
-    <string name="mode_graphene">GrapheneOS Mode</string>
+    <string name="no_threats_title">Device is Clean</string>
+    <string name="no_threats_subtitle">✓ Your device is clean\nNo active threats detected</string>
+    <string name="mode_standard">Standard Guard</string>
+    <string name="mode_graphene">Hardened Guard</string>
     <string name="threat_severity_low">LOW</string>
     <string name="threat_severity_medium">MEDIUM</string>
     <string name="threat_severity_high">HIGH</string>

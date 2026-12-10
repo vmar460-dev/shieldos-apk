@@ -6,8 +6,8 @@ enum class AppMode {
 
     val displayName: String
         get() = when (this) {
-            STANDARD -> "Standard Android"
-            GRAPHENE_OS -> "GrapheneOS / Privacy"
+            STANDARD -> "Standard Guard"
+            GRAPHENE_OS -> "Hardened Guard"
         }
 
     val description: String

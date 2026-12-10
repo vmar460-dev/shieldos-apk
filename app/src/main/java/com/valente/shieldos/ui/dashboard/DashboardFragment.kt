@@ -1,5 +1,6 @@
 package com.valente.shieldos.ui.dashboard
 
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -39,10 +40,11 @@ class DashboardFragment : Fragment() {
 
         // Show current mode badge
         val mode = viewModel.currentMode
-        binding.tvModeBadge.text = mode.displayName
-        if (mode == AppMode.GRAPHENE_OS) {
-            binding.tvModeBadge.setBackgroundColor(0xFF1B5E20.toInt())
+        binding.tvModeBadge.text = when (mode) {
+            AppMode.STANDARD -> "Standard Guard"
+            AppMode.GRAPHENE_OS -> "Hardened Guard"
         }
+        binding.tvNoThreats.text = "✓ Your device is clean\nNo active threats detected"
     }
 
     private fun setupRecyclerView() {
@@ -73,8 +75,9 @@ class DashboardFragment : Fragment() {
                 launch {
                     viewModel.activeThreats.collect { threats ->
                         threatAdapter.submitList(threats)
-                        binding.tvNoThreats.visibility =
-                            if (threats.isEmpty()) View.VISIBLE else View.GONE
+                        val emptyVisibility = if (threats.isEmpty()) View.VISIBLE else View.GONE
+                        binding.layoutEmptyState.visibility = emptyVisibility
+                        binding.tvNoThreats.visibility = emptyVisibility
                         binding.rvThreats.visibility =
                             if (threats.isEmpty()) View.GONE else View.VISIBLE
                     }
@@ -82,9 +85,10 @@ class DashboardFragment : Fragment() {
                 launch {
                     viewModel.activeThreatCount.collect { count ->
                         binding.tvThreatCount.text = "$count active threat(s)"
-                        binding.tvThreatCount.setTextColor(
-                            if (count > 0) 0xFFB00020.toInt() else 0xFF388E3C.toInt()
-                        )
+                        val statusColor = if (count > 0) COLOR_THREAT else COLOR_GOLD
+                        binding.tvStatus.text = if (count > 0) "⚠ THREATS FOUND" else "✓ PROTECTED"
+                        binding.tvStatus.setTextColor(statusColor)
+                        binding.ivStatusIcon.imageTintList = ColorStateList.valueOf(statusColor)
                     }
                 }
             }
@@ -103,5 +107,10 @@ class DashboardFragment : Fragment() {
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
+    }
+
+    private companion object {
+        const val COLOR_GOLD = 0xFFC9A84C.toInt()
+        const val COLOR_THREAT = 0xFFFF3B30.toInt()
     }
 }

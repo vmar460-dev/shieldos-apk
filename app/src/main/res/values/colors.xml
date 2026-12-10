@@ -1,14 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="seed">#1565C0</color>
-    <color name="primary">#1565C0</color>
-    <color name="primary_dark">#003c8f</color>
-    <color name="accent">#FF4081</color>
-    <color name="graphene_green">#388E3C</color>
-    <color name="threat_critical">#B00020</color>
-    <color name="threat_high">#E65100</color>
-    <color name="threat_medium">#F57F17</color>
-    <color name="threat_low">#388E3C</color>
-    <color name="surface">#FAFAFA</color>
-    <color name="surface_dark">#121212</color>
+    <!-- Templar palette -->
+    <color name="background">#0A0E1A</color>
+    <color name="surface">#141824</color>
+    <color name="accent_gold">#C9A84C</color>
+    <color name="accent_gold_light">#E5C97E</color>
+    <color name="threat_critical">#FF3B30</color>
+    <color name="threat_high">#FF9500</color>
+    <color name="threat_medium">#FFCC00</color>
+    <color name="threat_low">#34C759</color>
+    <color name="text_primary">#FFFFFF</color>
+    <color name="text_secondary">#8E8E93</color>
+
+    <!-- Adaptive icon -->
+    <color name="ic_launcher_background">#0A0E1A</color>
+
+    <!-- Derived helpers -->
+    <color name="surface_variant">#1E2433</color>
+    <color name="gold_stroke">#20C9A84C</color>
+
+    <!-- Still referenced by activity_mode_setup.xml -->
+    <color name="graphene_green">#34C759</color>
 </resources>
