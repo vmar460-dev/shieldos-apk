@@ -1,0 +1,171 @@
+package com.valente.shieldos.detection
+
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import com.valente.shieldos.model.Threat
+import com.valente.shieldos.model.ThreatSeverity
+
+/**
+ * Detects specific abuse behaviors:
+ *  - Accessibility service abuse
+ *  - Overlay (SYSTEM_ALERT_WINDOW) abuse
+ *  - Device Admin abuse
+ *  - Notification Listener abuse
+ *  - SMS abuse
+ */
+class AppBehaviorDetector(private val context: Context) {
+
+    fun detectBehaviorThreats(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        threats += detectAccessibilityAbuse()
+        threats += detectOverlayAbuse()
+        threats += detectDeviceAdminAbuse()
+        threats += detectNotificationListenerAbuse()
+        threats += detectSmsAbuse()
+        return threats
+    }
+
+    // ── Accessibility abuse ──────────────────────────────────────────────────
+
+    private fun detectAccessibilityAbuse(): List<Threat> {
+        val pm = context.packageManager
+        val threats = mutableListOf<Threat>()
+
+        val accessibilityServices = pm.getInstalledPackages(PackageManager.GET_SERVICES)
+            .filter { it.services != null }
+            .flatMap { pkg ->
+                pkg.services
+                    ?.filter { svc ->
+                        svc.permission == "android.permission.BIND_ACCESSIBILITY_SERVICE"
+                    }
+                    ?.map { Pair(pkg, it) }
+                    ?: emptyList()
+            }
+
+        for ((pkg, _) in accessibilityServices) {
+            val appName = pm.getApplicationLabel(pkg.applicationInfo!!).toString()
+            if (pkg.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            threats += Threat(
+                packageName = pkg.packageName,
+                appName = appName,
+                severity = ThreatSeverity.HIGH,
+                title = "Accessibility Service Registered",
+                explanation = "$appName registers an Accessibility Service. Malware abuses this for keylogging and UI interaction without consent.",
+                recommendedAction = "Review in Settings → Accessibility. Revoke if unknown."
+            )
+        }
+        return threats
+    }
+
+    // ── Overlay abuse ────────────────────────────────────────────────────────
+
+    private fun detectOverlayAbuse(): List<Threat> {
+        val pm = context.packageManager
+        val threats = mutableListOf<Threat>()
+
+        pm.getInstalledPackages(PackageManager.GET_PERMISSIONS).forEach { pkg ->
+            if (pkg.applicationInfo == null) return@forEach
+            if (pkg.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) return@forEach
+            val perms = pkg.requestedPermissions?.toList() ?: return@forEach
+            if ("android.permission.SYSTEM_ALERT_WINDOW" in perms) {
+                val appName = pm.getApplicationLabel(pkg.applicationInfo!!).toString()
+                threats += Threat(
+                    packageName = pkg.packageName,
+                    appName = appName,
+                    severity = ThreatSeverity.MEDIUM,
+                    title = "Overlay Permission Requested",
+                    explanation = "$appName requests SYSTEM_ALERT_WINDOW (draw over other apps). Trojans use this to overlay fake login screens.",
+                    recommendedAction = "Revoke in Settings → Apps → $appName → Display over other apps."
+                )
+            }
+        }
+        return threats
+    }
+
+    // ── Device Admin abuse ───────────────────────────────────────────────────
+
+    private fun detectDeviceAdminAbuse(): List<Threat> {
+        val dpm = context.getSystemService(DevicePolicyManager::class.java) ?: return emptyList()
+        val pm = context.packageManager
+        val threats = mutableListOf<Threat>()
+
+        try {
+            val admins = dpm.activeAdmins ?: return emptyList()
+            for (admin in admins) {
+                val pkg = admin.packageName
+                try {
+                    val pkgInfo = pm.getPackageInfo(pkg, 0)
+                    if (pkgInfo.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+                    val appName = pm.getApplicationLabel(pkgInfo.applicationInfo!!).toString()
+                    threats += Threat(
+                        packageName = pkg,
+                        appName = appName,
+                        severity = ThreatSeverity.HIGH,
+                        title = "Device Administrator Active",
+                        explanation = "$appName has Device Administrator rights. Ransomware and spyware use this to prevent removal.",
+                        recommendedAction = "Revoke in Settings → Security → Device Admin Apps."
+                    )
+                } catch (e: Exception) { /* skip */ }
+            }
+        } catch (e: SecurityException) { /* no permission */ }
+        return threats
+    }
+
+    // ── Notification Listener abuse ──────────────────────────────────────────
+
+    private fun detectNotificationListenerAbuse(): List<Threat> {
+        val pm = context.packageManager
+        val threats = mutableListOf<Threat>()
+
+        pm.getInstalledPackages(PackageManager.GET_SERVICES).forEach { pkg ->
+            if (pkg.applicationInfo == null) return@forEach
+            if (pkg.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) return@forEach
+            pkg.services?.forEach { svc ->
+                if (svc.permission == "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE") {
+                    val appName = pm.getApplicationLabel(pkg.applicationInfo!!).toString()
+                    threats += Threat(
+                        packageName = pkg.packageName,
+                        appName = appName,
+                        severity = ThreatSeverity.HIGH,
+                        title = "Notification Listener Service",
+                        explanation = "$appName has a Notification Listener. Malware uses this to steal OTP codes and banking notifications.",
+                        recommendedAction = "Review in Settings → Notifications → Notification Access."
+                    )
+                }
+            }
+        }
+        return threats
+    }
+
+    // ── SMS abuse ────────────────────────────────────────────────────────────
+
+    private fun detectSmsAbuse(): List<Threat> {
+        val pm = context.packageManager
+        val threats = mutableListOf<Threat>()
+
+        pm.getInstalledPackages(PackageManager.GET_PERMISSIONS).forEach { pkg ->
+            if (pkg.applicationInfo == null) return@forEach
+            if (pkg.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) return@forEach
+            val perms = pkg.requestedPermissions?.toList() ?: return@forEach
+            val hasRead = "android.permission.READ_SMS" in perms
+            val hasSend = "android.permission.SEND_SMS" in perms
+            val hasReceive = "android.permission.RECEIVE_SMS" in perms
+
+            if (hasRead && hasSend && hasReceive) {
+                val appName = pm.getApplicationLabel(pkg.applicationInfo!!).toString()
+                threats += Threat(
+                    packageName = pkg.packageName,
+                    appName = appName,
+                    severity = ThreatSeverity.CRITICAL,
+                    title = "Full SMS Control",
+                    explanation = "$appName requests READ + SEND + RECEIVE SMS. This combo is characteristic of SMS fraud trojans and banking malware.",
+                    recommendedAction = "Uninstall or revoke SMS permissions immediately if this is not your default SMS app."
+                )
+            }
+        }
+        return threats
+    }
+}

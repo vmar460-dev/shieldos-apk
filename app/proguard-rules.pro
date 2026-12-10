@@ -1,0 +1,3 @@
+-keep class com.valente.shieldos.** { *; }
+-keep class androidx.room.** { *; }
+-keepclassmembers class * extends androidx.room.RoomDatabase { *; }

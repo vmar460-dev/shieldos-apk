@@ -1,0 +1,48 @@
+package com.valente.shieldos.repository
+
+import com.valente.shieldos.db.SignatureDao
+import com.valente.shieldos.db.ThreatDao
+import com.valente.shieldos.db.ThreatEntity
+import com.valente.shieldos.model.Threat
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+class ThreatRepository(
+    private val threatDao: ThreatDao,
+    private val signatureDao: SignatureDao
+) {
+
+    val allThreats: Flow<List<Threat>> = threatDao.getAllThreats()
+        .map { list -> list.map { Threat.fromEntity(it) } }
+
+    val activeThreats: Flow<List<Threat>> = threatDao.getActiveThreats()
+        .map { list -> list.map { Threat.fromEntity(it) } }
+
+    val activeThreatCount: Flow<Int> = threatDao.getActiveThreatCount()
+
+    suspend fun upsertThreats(threats: List<Threat>) {
+        threatDao.insertAll(threats.map { it.toEntity() })
+    }
+
+    suspend fun upsert(threat: Threat) {
+        threatDao.insert(threat.toEntity())
+    }
+
+    suspend fun acknowledge(id: Long) {
+        threatDao.acknowledge(id)
+    }
+
+    suspend fun acknowledgeAll() {
+        threatDao.acknowledgeAll()
+    }
+
+    suspend fun deleteAcknowledged() {
+        threatDao.deleteAcknowledged()
+    }
+
+    suspend fun deleteAll() {
+        threatDao.deleteAll()
+    }
+
+    suspend fun getSignatureCount(): Int = signatureDao.getCount()
+}

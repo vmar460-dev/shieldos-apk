@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="seed">#1565C0</color>
+    <color name="primary">#1565C0</color>
+    <color name="primary_dark">#003c8f</color>
+    <color name="accent">#FF4081</color>
+    <color name="graphene_green">#388E3C</color>
+    <color name="threat_critical">#B00020</color>
+    <color name="threat_high">#E65100</color>
+    <color name="threat_medium">#F57F17</color>
+    <color name="threat_low">#388E3C</color>
+    <color name="surface">#FAFAFA</color>
+    <color name="surface_dark">#121212</color>
+</resources>

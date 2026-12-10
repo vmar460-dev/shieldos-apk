@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.ShieldOS" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#90CAF9</item>
+        <item name="colorPrimaryDark">#1565C0</item>
+        <item name="colorAccent">#FF80AB</item>
+        <item name="android:statusBarColor">#0D1B2A</item>
+    </style>
+
+</resources>

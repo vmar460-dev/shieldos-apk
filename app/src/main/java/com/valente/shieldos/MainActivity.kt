@@ -1,0 +1,54 @@
+package com.valente.shieldos
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.appcompat.app.AppCompatActivity
+import androidx.navigation.NavController
+import androidx.navigation.fragment.NavHostFragment
+import androidx.navigation.ui.AppBarConfiguration
+import androidx.navigation.ui.setupActionBarWithNavController
+import androidx.navigation.ui.setupWithNavController
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.valente.shieldos.core.ModeManager
+import com.valente.shieldos.databinding.ActivityMainBinding
+import com.valente.shieldos.service.ShieldService
+import com.valente.shieldos.ui.setup.ModeSetupActivity
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var navController: NavController
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // Show setup if mode not yet chosen
+        val modeManager = ModeManager(this)
+        if (!modeManager.isModeSelected()) {
+            startActivity(Intent(this, ModeSetupActivity::class.java))
+            finish()
+            return
+        }
+
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        setSupportActionBar(binding.toolbar)
+
+        val navHostFragment = supportFragmentManager
+            .findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+        navController = navHostFragment.navController
+
+        val bottomNav: BottomNavigationView = binding.bottomNavigation
+        val appBarConfiguration = AppBarConfiguration(
+            setOf(R.id.dashboardFragment, R.id.appListFragment, R.id.networkFragment)
+        )
+        setupActionBarWithNavController(navController, appBarConfiguration)
+        bottomNav.setupWithNavController(navController)
+
+        // Start foreground protection service
+        ShieldService.start(this)
+    }
+
+    override fun onSupportNavigateUp(): Boolean =
+        navController.navigateUp() || super.onSupportNavigateUp()
+}

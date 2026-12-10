@@ -1,0 +1,16 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+*.jks
+*.keystore
+release.jks
+
+# Gradle wrapper JAR (not committed; CI uses gradle/actions/setup-gradle@v3)
+gradle/wrapper/gradle-wrapper.jar

@@ -1,0 +1,44 @@
+package com.valente.shieldos.db
+
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ThreatDao {
+
+    @Query("SELECT * FROM threats ORDER BY timestamp DESC")
+    fun getAllThreats(): Flow<List<ThreatEntity>>
+
+    @Query("SELECT * FROM threats WHERE isAcknowledged = 0 ORDER BY severity DESC, timestamp DESC")
+    fun getActiveThreats(): Flow<List<ThreatEntity>>
+
+    @Query("SELECT COUNT(*) FROM threats WHERE isAcknowledged = 0")
+    fun getActiveThreatCount(): Flow<Int>
+
+    @Query("SELECT * FROM threats WHERE id = :id")
+    suspend fun getThreatById(id: Long): ThreatEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(threat: ThreatEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(threats: List<ThreatEntity>)
+
+    @Update
+    suspend fun update(threat: ThreatEntity)
+
+    @Query("UPDATE threats SET isAcknowledged = 1 WHERE id = :id")
+    suspend fun acknowledge(id: Long)
+
+    @Query("UPDATE threats SET isAcknowledged = 1")
+    suspend fun acknowledgeAll()
+
+    @Delete
+    suspend fun delete(threat: ThreatEntity)
+
+    @Query("DELETE FROM threats WHERE isAcknowledged = 1")
+    suspend fun deleteAcknowledged()
+
+    @Query("DELETE FROM threats")
+    suspend fun deleteAll()
+}
