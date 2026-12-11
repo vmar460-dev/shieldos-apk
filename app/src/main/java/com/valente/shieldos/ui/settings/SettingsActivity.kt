@@ -31,15 +31,20 @@ class SettingsActivity : AppCompatActivity() {
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == RESULT_OK) {
+    ) { _ ->
+        // GrapheneOS may return RESULT_CANCELED even when permission is granted.
+        // Re-check with VpnService.prepare() — null means permission was granted.
+        val stillNeedsPermission = VpnService.prepare(this)
+        if (stillNeedsPermission == null) {
+            // Permission granted — start VPN
             startVpnService()
         } else {
+            // Still denied
             binding.switchVpnMonitor.isChecked = false
             modeManager.setVpnMonitorEnabled(false)
             androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Permission Needed")
-                .setMessage("You tapped Cancel on the VPN screen. To use Network Monitor:\n\n1. Tap the Network Monitor switch again\n2. Tap Continue\n3. On the Android screen that appears, tap OK\n\nWithout this, the app cannot see network traffic.")
+                .setMessage("VPN permission was not granted.\n\nTo use Network Monitor:\n1. Tap the Network Monitor switch\n2. Tap Continue\n3. On the next screen tap OK\n\nIf it still fails, check:\nSettings → Apps → Templar Shield → Permissions → and make sure Network is allowed.")
                 .setPositiveButton("Try Again") { _, _ ->
                     binding.switchVpnMonitor.isChecked = true
                 }
