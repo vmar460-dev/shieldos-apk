@@ -395,4 +395,6 @@ object AdBlockList {
         }
         return false
     }
+
+    fun isInCategory(domain: String, category: String): Boolean = false
 }

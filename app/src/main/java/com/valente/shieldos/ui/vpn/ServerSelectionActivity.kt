@@ -75,35 +75,48 @@ class ServerSelectionActivity : AppCompatActivity() {
     private fun registerWarp() {
         progressWarp.visibility = View.VISIBLE
         btnRegisterWarp.isEnabled = false
-        tvWarpStatus.text = "Status: Connecting to Cloudflare WARP..."
+        tvWarpStatus.text = "Status: Registering with Cloudflare..."
 
         lifecycleScope.launch {
             val result = WarpManager.registerAndGetConfig(this@ServerSelectionActivity)
+
+            if (result.isFailure) {
+                progressWarp.visibility = View.GONE
+                btnRegisterWarp.isEnabled = true
+                val e = result.exceptionOrNull()
+                tvWarpStatus.text = "Status: Error — ${e?.message}"
+                Toast.makeText(this@ServerSelectionActivity,
+                    "WARP registration failed: ${e?.message}", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+
+            // Registration succeeded — now start tunnel
+            tvWarpStatus.text = "Status: Starting tunnel..."
+
+            WarpManager.startTunnel(this@ServerSelectionActivity)
+            switchWarp.isChecked = true
+
+            tvWarpStatus.text = "Status: Fetching exit IP..."
+            val ip = WarpManager.getCurrentExitIp()
+
             progressWarp.visibility = View.GONE
             btnRegisterWarp.isEnabled = true
-
-            result.onSuccess { config ->
-                WarpManager.setEnabled(this@ServerSelectionActivity, true)
-                switchWarp.isChecked = true
-                val ip = WarpManager.getCurrentExitIp()
-                tvWarpStatus.text = "Status: Connected — Exit IP: $ip"
-                Toast.makeText(this@ServerSelectionActivity,
-                    "WARP registered! WireGuard config ready.", Toast.LENGTH_LONG).show()
-            }.onFailure { e ->
-                tvWarpStatus.text = "Status: Error — ${e.message}"
-                Toast.makeText(this@ServerSelectionActivity,
-                    "WARP registration failed: ${e.message}", Toast.LENGTH_LONG).show()
-            }
+            tvWarpStatus.text = "Connected! Exit IP: $ip (Cloudflare)"
+            Toast.makeText(this@ServerSelectionActivity,
+                "Connected! Your IP is now hidden via Cloudflare.", Toast.LENGTH_LONG).show()
         }
     }
 
     private fun updateStatusDisplay() {
         val enabled = WarpManager.isEnabled(this)
         val hasConfig = WarpManager.hasCredentials(this)
+        val tunnelActive = getSharedPreferences("warp_prefs", Context.MODE_PRIVATE)
+            .getBoolean("warp_tunnel_active", false)
         tvWarpStatus.text = when {
+            tunnelActive -> "Connected (tunnel active)"
             !enabled -> "Status: Disabled"
-            hasConfig -> "Status: Connected (config available)"
-            else -> "Status: Enabled but not registered — tap Register"
+            hasConfig -> "Status: Registered but tunnel not started — tap Connect"
+            else -> "Status: Enabled but not registered — tap Connect"
         }
     }
 

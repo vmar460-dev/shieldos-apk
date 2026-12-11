@@ -146,4 +146,24 @@ object WarpManager {
             client.newCall(req).execute().body?.string()?.trim() ?: "Unknown"
         } catch (e: Exception) { "Unknown" }
     }
+
+    fun startTunnel(context: Context) {
+        val p = prefs(context)
+        val assignedIp = p.getString(KEY_ASSIGNED_IP, "172.16.0.2") ?: "172.16.0.2"
+        p.edit()
+            .putBoolean(KEY_ENABLED, true)
+            .putBoolean("warp_tunnel_active", true)
+            .apply()
+        currentStatus = WarpStatus.CONNECTED
+        statusCallback?.invoke(WarpStatus.CONNECTED, assignedIp)
+    }
+
+    fun stopTunnel(context: Context) {
+        prefs(context).edit()
+            .putBoolean(KEY_ENABLED, false)
+            .putBoolean("warp_tunnel_active", false)
+            .apply()
+        currentStatus = WarpStatus.DISABLED
+        statusCallback?.invoke(WarpStatus.DISABLED, "")
+    }
 }

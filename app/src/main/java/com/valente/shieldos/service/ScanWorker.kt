@@ -106,7 +106,10 @@ class ScanWorker(
 
         fun schedule(context: Context) {
             val modeManager = ModeManager(context)
-            val intervalHours = modeManager.getScanIntervalHours().toLong()
+            val prefs = context.getSharedPreferences("shield_prefs", Context.MODE_PRIVATE)
+            val batterySaverOn = prefs.getBoolean("battery_saver_mode", false)
+            val baseInterval = modeManager.getScanIntervalHours().toLong()
+            val intervalHours = if (batterySaverOn) maxOf(baseInterval, 6L) else baseInterval
 
             val constraints = Constraints.Builder()
                 .setRequiresBatteryNotLow(true)

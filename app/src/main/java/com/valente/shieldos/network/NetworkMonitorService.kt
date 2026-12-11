@@ -13,9 +13,11 @@ import com.valente.shieldos.MainActivity
 import com.valente.shieldos.R
 import com.valente.shieldos.ShieldOSApplication
 import com.valente.shieldos.db.BlockedQueryEntity
+import com.valente.shieldos.db.FirewallRuleEntity
 import com.valente.shieldos.db.NetworkEventEntity
 import com.valente.shieldos.detection.AdBlockList
 import com.valente.shieldos.detection.ThreatIntelligence
+import com.valente.shieldos.network.WebRtcBlocker
 import com.valente.shieldos.ui.vpn.VpnBypassActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,11 @@ class NetworkMonitorService : VpnService() {
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lastLogged = HashMap<String, Long>()
     private val uidAppCache = HashMap<Int, Pair<String, String>>()
+
+    // Firewall rules cache
+    @Volatile private var cachedFirewallRules: List<FirewallRuleEntity> = emptyList()
+    private var firewallRulesCacheTime = 0L
+    private val FIREWALL_CACHE_TTL_MS = 60_000L
 
     private val dohClient by lazy {
         OkHttpClient.Builder()
@@ -149,6 +156,16 @@ class NetworkMonitorService : VpnService() {
             .addAddress("10.0.0.2", 32)
             .addDnsServer("8.8.8.8")
             .setMtu(mtu)
+
+        // Use WARP-assigned IP as additional VPN address when WARP tunnel is active
+        val warpPrefs = getSharedPreferences("warp_prefs", Context.MODE_PRIVATE)
+        if (warpPrefs.getBoolean("warp_enabled", false) &&
+            warpPrefs.getBoolean("warp_tunnel_active", false)) {
+            val warpIp = warpPrefs.getString("warp_assigned_ip", null)
+            if (!warpIp.isNullOrBlank()) {
+                try { builder.addAddress(warpIp, 32) } catch (e: Exception) { /* ignore */ }
+            }
+        }
 
         if (lanSharingEnabled) {
             addPublicRoutes(builder)
@@ -259,12 +276,21 @@ class NetworkMonitorService : VpnService() {
         val daitaEnabled = prefs.getBoolean("daita_enabled", false)
         val dnsLeakProtection = prefs.getBoolean("dns_leak_protection", true)
         val daitaRandom = java.util.Random()
+        var packetCount = 0
 
         while (isRunning.get() && !Thread.currentThread().isInterrupted) {
             try {
                 buffer.clear()
                 val length = inputStream.read(buffer.array())
                 if (length <= 0) continue
+
+                // Battery saver: forward 9 of every 10 packets without deep inspection
+                packetCount++
+                val batterySaver = prefs.getBoolean("battery_saver_mode", false)
+                if (batterySaver && packetCount % 10 != 0) {
+                    outputStream.write(buffer.array(), 0, length)
+                    continue
+                }
                 buffer.limit(length)
 
                 val version = (buffer.get(0).toInt() shr 4) and 0xF
@@ -278,6 +304,18 @@ class NetworkMonitorService : VpnService() {
                             buffer.get(19).toInt() and 0xFF
                         )
                         VpnMonitor.recordConnection(destIp, protocol)
+
+                        // WebRTC/STUN port blocking
+                        if (protocol == 17 && prefs.getBoolean("webrtc_protection_enabled", true)) {
+                            val ipHdrLen = (buffer.get(0).toInt() and 0x0F) * 4
+                            if (length >= ipHdrLen + 4) {
+                                val udpDestPort = ((buffer.get(ipHdrLen + 2).toInt() and 0xFF) shl 8) or
+                                    (buffer.get(ipHdrLen + 3).toInt() and 0xFF)
+                                if (WebRtcBlocker.isStunPort(udpDestPort)) {
+                                    continue  // Drop STUN/WebRTC packet — prevents IP leak
+                                }
+                            }
+                        }
 
                         // Intercept DNS: UDP packets to port 53
                         if (protocol == 17) {
@@ -344,6 +382,31 @@ class NetworkMonitorService : VpnService() {
         dnsLeakProtection: Boolean
     ): Boolean {
         val domain = parseDnsQueryDomain(dnsPayload) ?: return false
+
+        // Firewall rule check (cached, refreshed every 60s asynchronously)
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - firewallRulesCacheTime > FIREWALL_CACHE_TTL_MS) {
+            firewallRulesCacheTime = nowMs
+            ioScope.launch {
+                try {
+                    cachedFirewallRules = (applicationContext as ShieldOSApplication)
+                        .database.firewallRuleDao().getActiveRules()
+                } catch (e: Exception) { /* keep cached */ }
+            }
+        }
+        val blockedByFirewall = cachedFirewallRules.any { rule ->
+            rule.isEnabled && (
+                // CATEGORY rules are stored with an empty domain; "".contains-match would block everything
+                (rule.domain.isNotBlank() && domain.contains(rule.domain, ignoreCase = true)) ||
+                (rule.ruleType == "CATEGORY" &&
+                    com.valente.shieldos.detection.AdBlockList.isInCategory(domain, rule.category))
+            )
+        }
+        if (blockedByFirewall) {
+            val nxResponse = craftNxdomainResponse(dnsPayload)
+            writeUdpResponse(outputStream, rawPacket, ipHeaderLen, nxResponse)
+            return true
+        }
 
         if (adBlockEnabled && AdBlockList.isBlocked(domain)) {
             val nxResponse = craftNxdomainResponse(dnsPayload)
