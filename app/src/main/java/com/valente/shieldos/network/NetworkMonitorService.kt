@@ -188,7 +188,24 @@ class NetworkMonitorService : VpnService() {
             "de.blinkt.openvpn",                 // OpenVPN
             "com.expressvpn.vpn",               // ExpressVPN
             "com.nordvpn.android",              // NordVPN
-            "com.privateinternetaccess.android" // PIA VPN
+            "com.privateinternetaccess.android", // PIA VPN
+            // Popular apps that need direct access
+            "com.openai.chatgpt",               // ChatGPT
+            "com.openai.android",               // ChatGPT (alt)
+            "com.google.android.gm",            // Gmail
+            "com.google.android.apps.maps",     // Google Maps
+            "com.google.android.youtube",       // YouTube
+            "com.android.chrome",               // Chrome
+            "org.mozilla.firefox",              // Firefox
+            "com.microsoft.teams",              // Teams
+            "com.microsoft.outlook",            // Outlook
+            "com.zoom.videomeetings",           // Zoom
+            "com.netflix.mediaclient",          // Netflix
+            "com.spotify.music",                // Spotify
+            "com.ubercab",                      // Uber
+            "com.paypal.android.p2pmobile",    // PayPal
+            "com.chase.sig.android",            // Chase Bank
+            "com.bankofamerica.digitalbanking" // Bank of America
         )
         for (pkg in autoBypass) {
             try { builder.addDisallowedApplication(pkg) } catch (e: Exception) { /* not installed */ }
