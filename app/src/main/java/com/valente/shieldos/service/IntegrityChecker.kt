@@ -105,4 +105,83 @@ object IntegrityChecker {
             String(payloadBytes, Charsets.UTF_8)
         } catch (e: Exception) { "" }
     }
+
+    // ── v9.0.0: StrongBox Attestation Drift Detector ────────────────────────
+
+    private const val ATTEST_KEY_ALIAS = "templar_attest_key"
+
+    /**
+     * Generates a fresh attested EC key and checks that (a) the keystore returns a real
+     * attestation certificate chain and (b) the key lives in StrongBox. Never throws.
+     */
+    fun checkStrongBoxAttestation(context: Context): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        var strongBoxBacked = false
+        var chainLength = 0
+        var failure: String? = null
+
+        try {
+            val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+            fun generate(strongBox: Boolean) {
+                try { keyStore.deleteEntry(ATTEST_KEY_ALIAS) } catch (e: Exception) { /* no previous key */ }
+                val challenge = ByteArray(32).also { SecureRandom().nextBytes(it) }
+                val builder = android.security.keystore.KeyGenParameterSpec.Builder(
+                    ATTEST_KEY_ALIAS, android.security.keystore.KeyProperties.PURPOSE_SIGN
+                )
+                    .setDigests(android.security.keystore.KeyProperties.DIGEST_SHA256)
+                    .setAlgorithmParameterSpec(java.security.spec.ECGenParameterSpec("secp256r1"))
+                    .setAttestationChallenge(challenge)
+                if (strongBox && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    builder.setIsStrongBoxBacked(true)
+                }
+                val kpg = java.security.KeyPairGenerator.getInstance(
+                    android.security.keystore.KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore"
+                )
+                kpg.initialize(builder.build())
+                kpg.generateKeyPair()
+            }
+
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                strongBoxBacked = try {
+                    generate(strongBox = true)
+                    true
+                } catch (e: Exception) {
+                    // StrongBoxUnavailableException (or a vendor-specific failure) — fall back to TEE
+                    Log.i(TAG, "StrongBox key generation unavailable: ${e.javaClass.simpleName}")
+                    false
+                }
+            }
+            if (!strongBoxBacked) generate(strongBox = false)
+
+            chainLength = keyStore.getCertificateChain(ATTEST_KEY_ALIAS)?.size ?: 0
+            try { keyStore.deleteEntry(ATTEST_KEY_ALIAS) } catch (e: Exception) { /* best effort */ }
+        } catch (e: Exception) {
+            Log.w(TAG, "Key attestation failed: ${e.message}")
+            failure = e.javaClass.simpleName
+        }
+
+        if (failure != null || chainLength < 2) {
+            threats += com.valente.shieldos.model.Threat(
+                packageName = context.packageName,
+                appName = "Key Attestation",
+                severity = com.valente.shieldos.model.ThreatSeverity.HIGH,
+                title = "Key attestation unavailable: keystore is using a software fallback",
+                explanation = (if (failure != null) "Generating an attested key failed ($failure)."
+                    else "The keystore returned a certificate chain of length $chainLength instead of a hardware attestation chain.") +
+                    " Hardware-backed key attestation is missing or has been disabled, which happens on emulators, rooted devices and devices with a tampered or wiped keymaster.",
+                recommendedAction = "If this device previously passed attestation, treat it as tampered: reflash the official firmware and re-lock the bootloader."
+            )
+        } else if (!strongBoxBacked) {
+            threats += com.valente.shieldos.model.Threat(
+                packageName = context.packageName,
+                appName = "Key Attestation",
+                severity = com.valente.shieldos.model.ThreatSeverity.HIGH,
+                title = "Keys are not StrongBox-backed",
+                explanation = "An attested key could not be created inside a StrongBox secure element; the keystore fell back to the TEE. Either this device has no StrongBox hardware, or StrongBox has become unavailable. Keys in the TEE are more exposed to kernel and side-channel attacks than keys in a dedicated secure chip.",
+                recommendedAction = "If this device is advertised with a secure element (e.g. Titan M, Knox Vault) and this alert is new, install pending security updates and rescan; otherwise this is a hardware limitation."
+            )
+        }
+        return threats
+    }
 }

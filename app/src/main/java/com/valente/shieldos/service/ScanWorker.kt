@@ -44,6 +44,13 @@ class ScanWorker(
                 extra += try { scanAlarmAbuse() } catch (e: Exception) { emptyList() }
                 extra += try { scanAccountAccess() } catch (e: Exception) { emptyList() }
                 extra += try { scanSAFAbuse() } catch (e: Exception) { emptyList() }
+                // v9.0.0
+                extra += try { scanNativeLibInjection() } catch (e: Exception) { emptyList() }
+                extra += try { scanSupplyChainCVEs() } catch (e: Exception) { emptyList() }
+                extra += try { scanARTHooks() } catch (e: Exception) { emptyList() }
+                extra += try { scanObfuscatedPayloads() } catch (e: Exception) { emptyList() }
+                extra += try { scanThermalSideChannel() } catch (e: Exception) { emptyList() }
+                extra += try { IntegrityChecker.checkStrongBoxAttestation(appContext) } catch (e: Exception) { emptyList() }
                 (base + extra).distinctBy { it.packageName + it.title }
             }
 
@@ -446,6 +453,259 @@ class ScanWorker(
                 )
             }
         } catch (e: Exception) { /* skip */ }
+        return threats
+    }
+
+    // ── v9.0.0 helpers ───────────────────────────────────────────────────────
+
+    /** Distinct file paths mapped into the given process ("self" or a pid). */
+    private fun readMappedPaths(pid: String = "self"): Set<String> {
+        val paths = linkedSetOf<String>()
+        java.io.BufferedReader(java.io.FileReader("/proc/$pid/maps")).use { reader ->
+            reader.forEachLine { line ->
+                // address perms offset dev inode pathname
+                val idx = line.indexOf('/')
+                val path = if (idx >= 0) line.substring(idx).trim() else {
+                    // anonymous / memfd mappings, e.g. "[anon:...]" or "memfd:frida-agent (deleted)"
+                    line.split(Regex("\\s+"), limit = 6).getOrNull(5)?.trim().orEmpty()
+                }
+                if (path.isNotEmpty()) paths += path
+            }
+        }
+        return paths
+    }
+
+    private fun isSharedLib(path: String): Boolean {
+        val clean = path.removeSuffix(" (deleted)")
+        return clean.endsWith(".so") || clean.contains(".so.")
+    }
+
+    // ── v9.0.0: Native Library Injection Scanner ─────────────────────────────
+
+    private fun scanNativeLibInjection(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        val knownMalicious = listOf("frida-agent", "frida-gadget", "xposed", "substrate")
+        // Partitions that only the OS vendor (or root) can write to.
+        val systemPrefixes = listOf(
+            "/system/", "/system_ext/", "/apex/", "/vendor/", "/product/", "/odm/", "/oem/",
+            "/data/dalvik-cache/", "/data/misc/apexdata/", "/data/app/vmdl"
+        )
+        // Code that Android legitimately loads into app processes from other packages.
+        val trustedProviders = listOf("com.google.android.webview", "com.android.webview",
+            "com.google.android.trichromelibrary", "com.android.chrome", "com.google.android.gms")
+
+        val appInfo = appContext.packageManager.getApplicationInfo(appContext.packageName, 0)
+        val ownDirs = listOfNotNull(
+            appInfo.nativeLibraryDir,
+            appInfo.sourceDir?.let { java.io.File(it).parent },
+            appInfo.dataDir
+        )
+
+        val libs = try { readMappedPaths().filter { isSharedLib(it) } } catch (e: Exception) { return threats }
+        for (lib in libs) {
+            val lower = lib.lowercase()
+            val malicious = knownMalicious.firstOrNull { lower.contains(it) }
+            val expected = ownDirs.any { lib.startsWith(it) } ||
+                systemPrefixes.any { lib.startsWith(it) } ||
+                trustedProviders.any { lib.contains(it) }
+            if (malicious == null && expected) continue
+
+            val name = lib.substringAfterLast('/')
+            threats += com.valente.shieldos.model.Threat(
+                packageName = appContext.packageName,
+                appName = "Native Library",
+                severity = com.valente.shieldos.model.ThreatSeverity.CRITICAL,
+                title = if (malicious != null) "Injected instrumentation library: $name ($malicious)"
+                        else "Unknown native library injected: $name",
+                explanation = "The library $lib is loaded inside Templar Shield's process but does not come from the app's own native library directory or from the system image." +
+                    (if (malicious != null) " Its name matches the known hooking framework \"$malicious\"." else "") +
+                    " Injected native code can read everything the app sees and disable its protections.",
+                recommendedAction = "Remove root / hooking frameworks (Frida, Xposed, Substrate), reboot and scan again. If you did not install such tools, treat the device as compromised."
+            )
+        }
+        return threats
+    }
+
+    // ── v9.0.0: Supply Chain Library CVE Scanner ─────────────────────────────
+
+    private fun scanSupplyChainCVEs(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        val vulnerableLibs = mapOf(
+            "libwebp.so" to "CVE-2023-4863 (libwebp heap overflow, CVSS 10.0)",
+            "libpng.so" to "CVE-2019-7317 (libpng use-after-free)",
+            "libssl.so.1.0" to "CVE-2022-0778 (OpenSSL 1.0 infinite loop)",
+            "libcrypto.so.1.0" to "CVE-2022-0778 (OpenSSL 1.0 DoS)",
+            "libc++_shared.so" to "CVE-2021-0961 (Android libc++ overflow)"
+        )
+        // Libraries on OS partitions are patched through Android security updates, and e.g.
+        // /system/lib64/libpng.so is mapped into every app process — only bundled /
+        // side-loaded copies are a supply-chain finding.
+        val osPrefixes = listOf("/system/", "/system_ext/", "/apex/", "/vendor/", "/product/", "/odm/")
+
+        val libs = try {
+            readMappedPaths().filter { isSharedLib(it) && osPrefixes.none { p -> it.startsWith(p) } }
+        } catch (e: Exception) { return threats }
+
+        for ((pattern, cve) in vulnerableLibs) {
+            val hit = libs.firstOrNull { it.contains(pattern) } ?: continue
+            threats += com.valente.shieldos.model.Threat(
+                packageName = appContext.packageName,
+                appName = "Supply Chain",
+                severity = com.valente.shieldos.model.ThreatSeverity.HIGH,
+                title = "Vulnerable library loaded: $pattern — ${cve.substringBefore(' ')}",
+                explanation = "The bundled native library $hit is loaded in this process. Library $pattern is associated with $cve. Bundled copies are not updated by Android security patches.",
+                recommendedAction = "Update the app to a build that ships a patched version of $pattern."
+            )
+        }
+        return threats
+    }
+
+    // ── v9.0.0: ART Hook Detector ────────────────────────────────────────────
+
+    private fun scanARTHooks(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        val hookMarkers = listOf("frida-gadget.so", "frida-agent", "substrate.so", "xposed", "zygisk")
+
+        fun findMarkers(pid: String): Map<String, String> {
+            val found = linkedMapOf<String, String>()
+            for (path in readMappedPaths(pid)) {
+                val lower = path.lowercase()
+                for (marker in hookMarkers) {
+                    if (marker !in found && lower.contains(marker)) found[marker] = path
+                }
+            }
+            return found
+        }
+
+        val selfHits = try { findMarkers("self") } catch (e: Exception) { emptyMap() }
+        // /proc/1/maps is normally unreadable for apps (SecurityException / EACCES) — best effort.
+        val initHits = try { findMarkers("1") } catch (e: SecurityException) { emptyMap() } catch (e: Exception) { emptyMap() }
+
+        for ((source, hits) in listOf("this app's process" to selfHits, "the init/zygote process" to initHits)) {
+            for ((marker, path) in hits) {
+                threats += com.valente.shieldos.model.Threat(
+                    packageName = appContext.packageName,
+                    appName = "ART Runtime",
+                    severity = com.valente.shieldos.model.ThreatSeverity.CRITICAL,
+                    title = "ART hooking framework detected: $marker in $source",
+                    explanation = "The memory map of $source contains $path, which matches the hooking framework marker \"$marker\". Frameworks such as Frida, Xposed, Substrate and Zygisk rewrite ART methods at runtime and can intercept passwords, messages and banking data in any app.",
+                    recommendedAction = "Uninstall Magisk/Zygisk modules, Xposed/LSPosed and Frida. If you did not install them, the device is compromised — reflash the official firmware."
+                )
+            }
+        }
+        return threats
+    }
+
+    // ── v9.0.0: Obfuscated Payload Scanner ───────────────────────────────────
+
+    private fun shannonEntropy(counts: LongArray, total: Long): Double {
+        if (total <= 0) return 0.0
+        var entropy = 0.0
+        for (c in counts) {
+            if (c == 0L) continue
+            val p = c.toDouble() / total
+            entropy -= p * (Math.log(p) / Math.log(2.0))
+        }
+        return entropy
+    }
+
+    private fun scanObfuscatedPayloads(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        val pm = appContext.packageManager
+        val maxApps = 20
+        val maxEntriesPerApk = 300
+        val maxBytesPerEntry = 1 shl 20 // sample at most 1 MiB per entry
+        // Formats that are compressed by design always measure ~8 bits/byte; flagging them
+        // would mark every app with a PNG as carrying an encrypted payload.
+        val compressedExtensions = setOf(
+            "png", "jpg", "jpeg", "webp", "gif", "avif", "heic", "mp3", "ogg", "oga", "opus", "m4a", "aac",
+            "flac", "mp4", "webm", "mkv", "3gp", "zip", "gz", "br", "xz", "zst", "lz4", "7z", "woff", "woff2",
+            "pdf", "lottie", "tflite", "apk", "jar"
+        )
+
+        var scanned = 0
+        for (app in pm.getInstalledApplications(0)) {
+            if (scanned >= maxApps) break
+            if (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            if (app.packageName == appContext.packageName) continue
+            val apkPath = app.sourceDir ?: continue
+
+            val zip = try { java.util.zip.ZipFile(apkPath) } catch (e: Exception) { continue }
+            scanned++
+            try {
+                zip.use { zf ->
+                    var checked = 0
+                    val buffer = ByteArray(16 * 1024)
+                    val entries = zf.entries()
+                    while (entries.hasMoreElements() && checked < maxEntriesPerApk) {
+                        val entry = entries.nextElement()
+                        if (entry.isDirectory) continue
+                        val name = entry.name
+                        if (!name.startsWith("assets/") && !name.startsWith("res/")) continue
+                        if (entry.size <= 10240) continue
+                        if (name.substringAfterLast('.', "").lowercase() in compressedExtensions) continue
+                        checked++
+
+                        val counts = LongArray(256)
+                        var total = 0L
+                        zf.getInputStream(entry).use { input ->
+                            while (total < maxBytesPerEntry) {
+                                val n = input.read(buffer)
+                                if (n <= 0) break
+                                for (i in 0 until n) counts[buffer[i].toInt() and 0xFF]++
+                                total += n
+                            }
+                        }
+                        val entropy = shannonEntropy(counts, total)
+                        if (entropy > 7.5) {
+                            val appName = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+                            threats += com.valente.shieldos.model.Threat(
+                                packageName = app.packageName,
+                                appName = appName,
+                                severity = com.valente.shieldos.model.ThreatSeverity.MEDIUM,
+                                title = "Obfuscated payload: $appName ships an encrypted or packed file",
+                                explanation = "$name (${entry.size / 1024} KB) inside $appName has a Shannon entropy of ${String.format(java.util.Locale.US, "%.2f", entropy)} bits/byte (threshold 7.5). Data this random is encrypted or packed, a technique malware uses to hide a second-stage payload from scanners.",
+                                recommendedAction = "If $appName did not come from a trusted source, uninstall it. Otherwise no action is needed — some legitimate apps also encrypt their assets."
+                            )
+                            return@use // one finding per app is enough
+                        }
+                    }
+                }
+            } catch (e: Exception) { /* corrupt or unreadable APK — skip */ }
+        }
+        return threats
+    }
+
+    // ── v9.0.0: Thermal / CPU Side-Channel Detector ──────────────────────────
+
+    private fun scanThermalSideChannel(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return threats
+        val power = appContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager ?: return threats
+        if (power.isInteractive) return threats // heat while the screen is on is normal use
+
+        // getThermalHeadroom() is normalised so that 1.0 == THERMAL_STATUS_SEVERE throttling
+        // and lower == cooler; NaN means "not supported / called too often". Less than 0.3 of
+        // the range left before severe throttling therefore means a reading above 0.7.
+        val headroom = power.getThermalHeadroom(1)
+        if (headroom.isNaN()) return threats
+        val remaining = 1f - headroom
+        if (remaining >= 0.3f) return threats
+
+        // Charging legitimately heats an idle device.
+        val charging = try {
+            (appContext.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager).isCharging
+        } catch (e: Exception) { false }
+        if (charging) return threats
+
+        threats += com.valente.shieldos.model.Threat(
+            packageName = appContext.packageName,
+            appName = "System",
+            severity = com.valente.shieldos.model.ThreatSeverity.MEDIUM,
+            title = "Thermal stress while the screen is off",
+            explanation = "The device is close to thermal throttling (headroom ${String.format(java.util.Locale.US, "%.2f", headroom)}, where 1.0 = severe) although the screen is off and it is not charging. Sustained hidden CPU load is typical of cryptominers, covert recording/encoding and side-channel attacks.",
+            recommendedAction = "Check Settings → Battery → Battery usage for apps that are active in the background and uninstall anything you do not recognise."
+        )
         return threats
     }
 

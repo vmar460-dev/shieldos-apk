@@ -92,6 +92,12 @@ class ThreatScanner(
         // 7. v8.0.0 scans
         threats += safeScan { scanPackageEnumeration() }
 
+        // 8. v9.0.0 scans
+        threats += safeScan { scanSELinux() }
+        threats += safeScan { scanVerifiedBoot() }
+        threats += safeScan { scanUserProfileCloning() }
+        threats += safeScan { scanNetworkNamespaceBypass() }
+
         return threats.distinctBy { it.packageName + it.title }
     }
 
@@ -611,4 +617,207 @@ class ThreatScanner(
         }
         return threats
     }
+
+    // ── v9.0.0: SELinux Policy Monitor ──────────────────────────────────────
+
+    private fun scanSELinux(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        // Lazily start the policy watcher; it lives for the rest of the process.
+        SELinuxWatcher.start()
+
+        val enforce = try {
+            java.io.File("/sys/fs/selinux/enforce").readText().trim()
+        } catch (e: Exception) { null } // not readable by apps on most builds
+
+        if (enforce == "0") {
+            threats += Threat(
+                packageName = "android",
+                appName = "SELinux Policy",
+                severity = ThreatSeverity.CRITICAL,
+                title = "SELinux is PERMISSIVE: system-wide sandbox enforcement is disabled",
+                explanation = "/sys/fs/selinux/enforce reports 0. In permissive mode SELinux only logs violations instead of blocking them, so a compromised app or process can escape its sandbox. This normally only happens on rooted or tampered devices.",
+                recommendedAction = "Reboot the device. If SELinux stays permissive, the system image has been modified — back up your data and reflash the official firmware."
+            )
+        }
+        if (SELinuxWatcher.policyChanged) {
+            threats += Threat(
+                packageName = "android",
+                appName = "SELinux Policy",
+                severity = ThreatSeverity.CRITICAL,
+                title = "SELinux policy changed at runtime",
+                explanation = "A change to the SELinux policy files (${SELinuxWatcher.lastChangedPath ?: "/sys/fs/selinux"}) was observed while the device was running. The policy is normally loaded once at boot; a runtime reload is a strong indicator of root tooling or an exploit.",
+                recommendedAction = "Reboot the device and run a full scan. If this alert returns, reflash the official firmware."
+            )
+        }
+        return threats
+    }
+
+    // ── v9.0.0: Verified Boot Continuous Watcher ────────────────────────────
+
+    private fun scanVerifiedBoot(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        var verifiedBootState = "unknown"
+        var flashLocked = "1"
+        try {
+            val cls = Class.forName("android.os.SystemProperties")
+            val get = cls.getMethod("get", String::class.java, String::class.java)
+            verifiedBootState = (get.invoke(null, "ro.boot.verifiedbootstate", "unknown") as String).trim().lowercase()
+            flashLocked = (get.invoke(null, "ro.boot.flash.locked", "1") as String).trim()
+        } catch (e: Exception) { /* hidden API blocked — fall through with defaults */ }
+
+        // "unknown"/blank means the property could not be read (SELinux denies it to apps
+        // on many builds) — that is absence of evidence, not a failed boot verification.
+        val stateReadable = verifiedBootState.isNotBlank() && verifiedBootState != "unknown"
+        // "yellow" = locked bootloader with a user-installed key, which is the normal,
+        // secure state on GrapheneOS.
+        val expectedYellow = verifiedBootState == "yellow" &&
+            try { com.valente.shieldos.core.GrapheneOSDetector.detect(context) } catch (e: Exception) { false }
+
+        val problems = mutableListOf<String>()
+        if (stateReadable && verifiedBootState != "green" && !expectedYellow) {
+            problems += "verified boot state is \"$verifiedBootState\" (expected \"green\")"
+        }
+        if (flashLocked == "0") problems += "bootloader is unlocked (ro.boot.flash.locked=0)"
+        if (android.os.Build.TAGS?.contains("test-keys") == true) {
+            problems += "system image is signed with test-keys"
+        }
+
+        if (problems.isNotEmpty()) {
+            threats += Threat(
+                packageName = "android",
+                appName = "Verified Boot",
+                severity = ThreatSeverity.CRITICAL,
+                title = "Verified Boot compromised: ${problems.first()}",
+                explanation = "Boot chain integrity check failed (Android ${android.os.Build.VERSION.SDK_INT}): ${problems.joinToString("; ")}. The operating system can no longer be trusted to be the unmodified vendor image, so any other protection on this device can be bypassed.",
+                recommendedAction = "If you did not unlock the bootloader or install a custom ROM yourself, reflash the official firmware and re-lock the bootloader."
+            )
+        }
+        return threats
+    }
+
+    // ── v9.0.0: Multiple User / Profile Cloning Detector ────────────────────
+
+    private fun scanUserProfileCloning(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        val um = context.getSystemService(Context.USER_SERVICE) as? android.os.UserManager ?: return threats
+        val currentCount = um.userProfiles.size
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val baseline = prefs.getInt(PREF_USER_PROFILE_BASELINE, -1)
+
+        if (baseline in 0 until currentCount) {
+            threats += Threat(
+                packageName = "android",
+                appName = "User Profiles",
+                severity = ThreatSeverity.HIGH,
+                title = "New user profile detected ($baseline → $currentCount)",
+                explanation = "The number of profiles attached to this user grew from $baseline to $currentCount since the last scan. Work profiles, cloned-app profiles and private spaces can run a second, hidden copy of any app and are abused by stalkerware and app-cloning tools.",
+                recommendedAction = "Go to Settings → Passwords & accounts / Users and remove any profile you did not create yourself."
+            )
+        }
+        prefs.edit().putInt(PREF_USER_PROFILE_BASELINE, currentCount).apply()
+        return threats
+    }
+
+    // ── v9.0.0: Network Namespace Verification ──────────────────────────────
+
+    @Suppress("DEPRECATION")
+    private fun scanNetworkNamespaceBypass(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            ?: return threats
+
+        var vpnActive = false
+        var nonVpnInternet = false
+        for (network in cm.allNetworks) {
+            val caps = try { cm.getNetworkCapabilities(network) } catch (e: Exception) { null } ?: continue
+            if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) {
+                vpnActive = true
+            } else if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                nonVpnInternet = true
+            }
+        }
+        if (!vpnActive || !nonVpnInternet) return threats
+
+        // The physical network carrying the tunnel always exists next to the VPN, so its mere
+        // presence proves nothing. Only report when traffic really leaves outside the tunnel:
+        // the default route of this process is a non-VPN internet network.
+        val activeCaps = try { cm.getNetworkCapabilities(cm.activeNetwork) } catch (e: Exception) { null }
+            ?: return threats
+        val defaultBypassesVpn = !activeCaps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+            activeCaps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        if (!defaultBypassesVpn) return threats
+
+        // Our own VPN deliberately excludes this app from the tunnel (addDisallowedApplication).
+        if (isOwnVpnRunning()) return threats
+
+        threats += Threat(
+            packageName = "android",
+            appName = "Network",
+            severity = ThreatSeverity.HIGH,
+            title = "VPN bypass: traffic can leave the device outside the active VPN",
+            explanation = "A VPN is active, but a non-VPN network with internet access is being used as the default route for apps. Split tunnelling, a per-app exclusion or a VPN without lockdown lets traffic leak around the tunnel and exposes your real IP address.",
+            recommendedAction = "In Settings → Network → VPN enable \"Always-on VPN\" and \"Block connections without VPN\", and review the VPN app's split-tunnel exclusions."
+        )
+        return threats
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isOwnVpnRunning(): Boolean = try {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        am.getRunningServices(Int.MAX_VALUE).any {
+            it.service.packageName == context.packageName &&
+                it.service.className == "com.valente.shieldos.network.NetworkMonitorService"
+        }
+    } catch (e: Exception) { false }
+
+    companion object {
+        const val PREF_USER_PROFILE_BASELINE = "user_profile_baseline_count"
+    }
+}
+
+/**
+ * v9.0.0 — watches /sys/fs/selinux for policy changes for the lifetime of the process.
+ * Started lazily from [ThreatScanner]; safe to call [start] repeatedly.
+ */
+object SELinuxWatcher {
+    private const val SELINUX_DIR = "/sys/fs/selinux"
+    private const val MASK = android.os.FileObserver.MODIFY or android.os.FileObserver.CREATE or
+        android.os.FileObserver.DELETE or android.os.FileObserver.MOVED_TO
+
+    /** Files whose modification means the policy / enforcement mode was changed. */
+    private val WATCHED = setOf("policy", "load", "enforce", "booleans", "commit_pending_bools")
+
+    @Volatile var policyChanged = false
+        private set
+    @Volatile var lastChangedPath: String? = null
+        private set
+
+    // Strong reference: a FileObserver stops delivering events once garbage-collected.
+    private var observer: android.os.FileObserver? = null
+
+    @Synchronized
+    fun start() {
+        if (observer != null) return
+        try {
+            observer = createObserver().also { it.startWatching() }
+        } catch (e: Exception) { /* selinuxfs not observable on this build */ }
+    }
+
+    private fun onPolicyEvent(path: String?) {
+        if (path == null || path !in WATCHED) return
+        lastChangedPath = "$SELINUX_DIR/$path"
+        policyChanged = true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun createObserver(): android.os.FileObserver =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            object : android.os.FileObserver(java.io.File(SELINUX_DIR), MASK) {
+                override fun onEvent(event: Int, path: String?) = onPolicyEvent(path)
+            }
+        } else {
+            object : android.os.FileObserver(SELINUX_DIR, MASK) {
+                override fun onEvent(event: Int, path: String?) = onPolicyEvent(path)
+            }
+        }
 }
