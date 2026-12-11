@@ -214,6 +214,15 @@
                 android:resource="@xml/biometric_guard_accessibility"/>
         </service>
 
+        <!-- v10.0.0: USB Forensic Device Sentinel -->
+        <receiver
+            android:name=".service.UsbSentinelService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>

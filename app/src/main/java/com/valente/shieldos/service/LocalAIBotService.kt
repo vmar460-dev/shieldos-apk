@@ -58,6 +58,8 @@ class LocalAIBotService : LifecycleService() {
         override fun run() {
             runHeuristicAnalysis()
             runExfiltrationCheck()
+            runForensicPortScan()   // v10.0.0
+            gcStaleThreatData()     // v10.0.0
             handler.postDelayed(this, ANALYSIS_INTERVAL_MS)
         }
     }
@@ -203,6 +205,83 @@ class LocalAIBotService : LifecycleService() {
                 }
                 prefs.edit().putLong(baselineKey, (baseline + txBytes) / 2).apply()
             } catch (e: Exception) { /* skip */ }
+        }
+    }
+
+    // ── v10.0.0: ADB & Forensic Port Scanner ─────────────────────────────────
+
+    private fun runForensicPortScan() {
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
+        if (!prefs.getBoolean("adb_forensic_port_monitor", true)) return
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            try { scanForensicPorts() } catch (e: Exception) { /* best-effort */ }
+        }
+    }
+
+    private fun scanForensicPorts() {
+        // Ports used by common forensic / extraction tools
+        val forensicPorts = mapOf(
+            27042 to "Frida instrumentation server",
+            27043 to "Frida agent listener",
+            5555  to "ADB TCP/IP mode",
+            5037  to "ADB host daemon",
+            7777  to "Common extraction port",
+            8888  to "Common extraction port"
+        )
+
+        val openPorts = mutableListOf<Pair<Int, String>>()
+
+        for ((port, label) in forensicPorts) {
+            try {
+                val socket = java.net.Socket()
+                socket.connect(java.net.InetSocketAddress("127.0.0.1", port), 400)
+                socket.close()
+                openPorts += port to label
+            } catch (e: Exception) { /* closed — expected */ }
+        }
+
+        // Also check SystemProperties for ADB TCP port via reflection
+        try {
+            val method = Class.forName("android.os.SystemProperties")
+                .getMethod("get", String::class.java, String::class.java)
+            val adbTcpPort = method.invoke(null, "service.adb.tcp.port", "") as String
+            if (adbTcpPort.isNotEmpty() && adbTcpPort != "-1" && adbTcpPort != "0") {
+                openPorts += adbTcpPort.toInt() to "ADB TCP port (service.adb.tcp.port=$adbTcpPort)"
+            }
+        } catch (e: Exception) { /* reflection unavailable */ }
+
+        if (openPorts.isNotEmpty()) {
+            val labels = openPorts.joinToString(", ") { (port, label) -> "$label (port $port)" }
+            lifecycleScope.launch {
+                try {
+                    val db = (applicationContext as com.valente.shieldos.ShieldOSApplication).database
+                    db.threatDao().insert(
+                        com.valente.shieldos.model.Threat(
+                            packageName = "system",
+                            appName = "ADB/Forensic Port",
+                            severity = com.valente.shieldos.model.ThreatSeverity.HIGH,
+                            title = "Forensic port open: possible remote extraction active",
+                            explanation = "Open forensic ports detected: $labels. These ports are used by digital forensics tools to access and extract device data remotely.",
+                            recommendedAction = "Disable ADB in Developer Options → USB debugging. Reboot the device to clear active Frida sessions."
+                        ).toEntity()
+                    )
+                } catch (e: Exception) { /* ignore */ }
+            }
+        }
+    }
+
+    // ── v10.0.0: Garbage collect stale cached threat data (>10 min old) ──────
+
+    private fun gcStaleThreatData() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val db = (applicationContext as com.valente.shieldos.ShieldOSApplication).database
+                val tenMinutesAgo = System.currentTimeMillis() - 10 * 60 * 1000L
+                // Delete transient / AI-bot-inserted threats older than 10 min
+                // that haven't been acknowledged by the user.
+                db.threatDao().deleteTransientBefore(tenMinutesAgo)
+            } catch (e: Exception) { /* best-effort */ }
         }
     }
 

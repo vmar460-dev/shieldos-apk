@@ -63,6 +63,9 @@ interface ThreatDao {
     @Query("DELETE FROM threats WHERE isAcknowledged = 1 AND acknowledgedAt < :ts")
     suspend fun deleteAcknowledgedOlderThan(ts: Long)
 
+    @Query("DELETE FROM threats WHERE isAcknowledged = 0 AND timestamp < :ts AND packageName = 'system'")
+    suspend fun deleteTransientBefore(ts: Long)
+
     @Query("DELETE FROM threats")
     suspend fun deleteAll()
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.valente.shieldos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "9.0.0"
+        versionCode = 33
+        versionName = "10.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -112,6 +112,9 @@ dependencies {
     implementation("com.google.android.play:integrity:1.3.0")
     // Task.await() coroutine extension (needed for Play Integrity)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
+
+    // v10.0.0: EXIF metadata scrubbing for export
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
 
     // Test
     testImplementation("junit:junit:4.13.2")

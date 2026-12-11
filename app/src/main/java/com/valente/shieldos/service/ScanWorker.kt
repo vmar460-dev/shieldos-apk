@@ -51,6 +51,9 @@ class ScanWorker(
                 extra += try { scanObfuscatedPayloads() } catch (e: Exception) { emptyList() }
                 extra += try { scanThermalSideChannel() } catch (e: Exception) { emptyList() }
                 extra += try { IntegrityChecker.checkStrongBoxAttestation(appContext) } catch (e: Exception) { emptyList() }
+                // v10.0.0
+                extra += try { scanForensicTools() } catch (e: Exception) { emptyList() }
+                extra += try { scanSystemIntegrity() } catch (e: Exception) { emptyList() }
                 (base + extra).distinctBy { it.packageName + it.title }
             }
 
@@ -673,6 +676,177 @@ class ScanWorker(
                 }
             } catch (e: Exception) { /* corrupt or unreadable APK — skip */ }
         }
+        return threats
+    }
+
+    // ── v10.0.0: Forensic Tool / Acquisition Process Scanner ─────────────────
+
+    private fun scanForensicTools(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+
+        // Known forensic tool process name signatures
+        val forensicSignatures = mapOf(
+            "frida-server" to "Frida dynamic instrumentation server",
+            "frida-agent" to "Frida agent",
+            "ufed" to "Cellebrite UFED",
+            "cellebrite" to "Cellebrite extraction tool",
+            "cpa" to "Cellebrite Physical Analyzer",
+            "axiom" to "Magnet AXIOM",
+            "magnet" to "Magnet forensics tool",
+            "xry" to "MSAB XRY",
+            "msab" to "MSAB extraction tool",
+            "graykey" to "GrayKey device",
+            "grayshift" to "GrayShift extraction tool"
+        )
+
+        val foundProcesses = mutableListOf<Pair<String, String>>()
+
+        // Scan /proc for running process names
+        try {
+            val procDir = java.io.File("/proc")
+            val pids = procDir.listFiles { f -> f.name.all { it.isDigit() } } ?: emptyArray()
+            for (pidDir in pids) {
+                try {
+                    val cmdline = java.io.File(pidDir, "cmdline").readText()
+                        .replace('\u0000', ' ').trim().lowercase()
+                    if (cmdline.isEmpty()) continue
+                    for ((signature, label) in forensicSignatures) {
+                        if (cmdline.contains(signature)) {
+                            foundProcesses += signature to label
+                            break
+                        }
+                    }
+                    // Also check /proc/pid/status for comm name
+                    val status = try {
+                        java.io.File(pidDir, "status").readLines()
+                            .firstOrNull { it.startsWith("Name:") }
+                            ?.substringAfter("Name:")?.trim()?.lowercase() ?: ""
+                    } catch (e: Exception) { "" }
+                    for ((signature, label) in forensicSignatures) {
+                        if (status.contains(signature)) {
+                            foundProcesses += signature to label
+                            break
+                        }
+                    }
+                } catch (e: Exception) { /* skip unreadable pids */ }
+            }
+        } catch (e: Exception) { /* /proc not readable */ }
+
+        // Check Frida default ports (27042, 27043)
+        val fridaPorts = listOf(27042, 27043)
+        for (port in fridaPorts) {
+            try {
+                val socket = java.net.Socket()
+                socket.connect(java.net.InetSocketAddress("127.0.0.1", port), 300)
+                socket.close()
+                foundProcesses += "frida-port-$port" to "Frida server port $port open"
+            } catch (e: Exception) { /* port not open — good */ }
+        }
+
+        if (foundProcesses.isNotEmpty()) {
+            val labels = foundProcesses.map { it.second }.distinct().joinToString(", ")
+            threats += com.valente.shieldos.model.Threat(
+                packageName = "system",
+                appName = "Forensic Tool",
+                severity = com.valente.shieldos.model.ThreatSeverity.CRITICAL,
+                title = "Forensic Tool Detected: Device may be under extraction",
+                explanation = "Active forensic acquisition tool detected: $labels. These tools are used by law enforcement and digital forensics investigators to extract data from mobile devices without user consent.",
+                recommendedAction = "If you did not authorise this activity: power off the device immediately, remove the SIM, and seek legal counsel."
+            )
+
+            // Trigger panic if panic contact is set
+            val prefs = appContext.getSharedPreferences("shield_prefs", android.content.Context.MODE_PRIVATE)
+            val panicContact = prefs.getString("panic_contact", "") ?: ""
+            if (panicContact.isNotBlank()) {
+                try {
+                    val smsManager = android.telephony.SmsManager.getDefault()
+                    smsManager.sendTextMessage(
+                        panicContact, null,
+                        "TEMPLAR SHIELD ALERT: Forensic extraction tool detected on device. Data may be compromised.",
+                        null, null
+                    )
+                } catch (e: Exception) { /* SMS permission may not be granted */ }
+            }
+        }
+
+        return threats
+    }
+
+    // ── v10.0.0: dm-verity & System Partition Monitor ────────────────────────
+
+    private fun scanSystemIntegrity(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        val prefs = appContext.getSharedPreferences("shield_prefs", android.content.Context.MODE_PRIVATE)
+
+        // 1. Read verified boot state from system properties
+        val verifiedBootState = try {
+            val method = Class.forName("android.os.SystemProperties")
+                .getMethod("get", String::class.java, String::class.java)
+            method.invoke(null, "ro.boot.verifiedbootstate", "unknown") as String
+        } catch (e: Exception) { "unknown" }
+
+        val flashLocked = try {
+            val method = Class.forName("android.os.SystemProperties")
+                .getMethod("get", String::class.java, String::class.java)
+            method.invoke(null, "ro.boot.flash.locked", "1") as String
+        } catch (e: Exception) { "1" }
+
+        val vbmetaDigest = try {
+            val method = Class.forName("android.os.SystemProperties")
+                .getMethod("get", String::class.java, String::class.java)
+            method.invoke(null, "ro.boot.vbmeta.digest", "") as String
+        } catch (e: Exception) { "" }
+
+        // 2. Store baseline vbmeta digest on first run
+        val baselineDigestKey = "baseline_vbmeta_digest"
+        val storedDigest = prefs.getString(baselineDigestKey, null)
+        if (storedDigest == null && vbmetaDigest.isNotEmpty()) {
+            prefs.edit().putString(baselineDigestKey, vbmetaDigest).apply()
+        } else if (storedDigest != null && vbmetaDigest.isNotEmpty() && storedDigest != vbmetaDigest) {
+            threats += com.valente.shieldos.model.Threat(
+                packageName = "system",
+                appName = "System Integrity",
+                severity = com.valente.shieldos.model.ThreatSeverity.CRITICAL,
+                title = "vbmeta digest changed — system partition may have been modified",
+                explanation = "The verified boot metadata digest changed since first run. Expected: ${storedDigest.take(16)}... Current: ${vbmetaDigest.take(16)}... This may indicate a forensic acquisition that modified the system image.",
+                recommendedAction = "If you did not perform a system update, treat the device as compromised and reflash from a trusted source."
+            )
+        }
+
+        // 3. Check for unlocked bootloader
+        if (verifiedBootState == "orange" || flashLocked == "0") {
+            threats += com.valente.shieldos.model.Threat(
+                packageName = "system",
+                appName = "System Integrity",
+                severity = com.valente.shieldos.model.ThreatSeverity.HIGH,
+                title = "Bootloader unlocked — forensic bypass possible",
+                explanation = "Verified boot state: '$verifiedBootState', flash locked: '$flashLocked'. An unlocked bootloader allows forensic tools to bypass Android security and extract encrypted data via custom recovery images.",
+                recommendedAction = "Re-lock the bootloader in developer options if possible, or be aware that full-disk extraction is feasible on this device."
+            )
+        }
+
+        // 4. Check /proc/mounts for system partition remounted read-write
+        try {
+            val mounts = java.io.File("/proc/mounts").readLines()
+            val systemMountRw = mounts.any { line ->
+                val parts = line.split(" ")
+                val mountPoint = parts.getOrNull(1) ?: ""
+                val options = parts.getOrNull(3) ?: ""
+                (mountPoint == "/system" || mountPoint == "/system_ext") &&
+                    options.split(",").contains("rw")
+            }
+            if (systemMountRw) {
+                threats += com.valente.shieldos.model.Threat(
+                    packageName = "system",
+                    appName = "System Integrity",
+                    severity = com.valente.shieldos.model.ThreatSeverity.CRITICAL,
+                    title = "System partition modified — possible forensic acquisition",
+                    explanation = "The /system partition is mounted read-write. Under normal operation it is always read-only. This indicates either a rooted device with active system modifications or a forensic acquisition in progress.",
+                    recommendedAction = "If you did not root this device, it may have been compromised. Power off and seek expert analysis."
+                )
+            }
+        } catch (e: Exception) { /* /proc/mounts unreadable */ }
+
         return threats
     }
 

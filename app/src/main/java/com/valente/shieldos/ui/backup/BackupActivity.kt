@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.preference.PreferenceManager
 import com.valente.shieldos.R
+import com.valente.shieldos.crypto.MetadataScrubber
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
@@ -33,6 +34,8 @@ class BackupActivity : AppCompatActivity() {
             val date = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val file = File(getExternalFilesDir(null), "templar_backup_$date.json")
             file.writeText(json.toString(2))
+            // v10.0.0: Scrub metadata from exported backup file (normalize timestamp to epoch 0)
+            MetadataScrubber.scrubFile(file)
             Toast.makeText(this, "Backup saved: ${file.name}", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Export failed: ${e.message}", Toast.LENGTH_SHORT).show()

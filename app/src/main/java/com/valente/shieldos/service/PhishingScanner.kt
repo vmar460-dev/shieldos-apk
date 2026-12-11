@@ -88,14 +88,32 @@ class PhishingScanner : NotificationListenerService() {
             val ch = NotificationChannel(channelId, "Phishing Alerts", NotificationManager.IMPORTANCE_HIGH)
             nm.createNotificationChannel(ch)
         }
-        val n = NotificationCompat.Builder(this, channelId)
+
+        // v10.0.0: Notification content suppression — show generic public version on lockscreen
+        val prefs = getSharedPreferences("shield_prefs", Context.MODE_PRIVATE)
+        val suppressContent = prefs.getBoolean("hide_notification_content", true)
+
+        val publicVersion = if (suppressContent) {
+            NotificationCompat.Builder(this, channelId)
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle("Templar Shield Alert")
+                .setContentText("Security alert detected")
+                .build()
+        } else null
+
+        val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("Phishing attempt blocked")
-            .setContentText("Blocked from $appName: $domain")
+            .setContentText(if (suppressContent) "Threat blocked (${1} alert)" else "Blocked from $appName: $domain")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(if (suppressContent) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
-            .build()
-        nm.notify(System.currentTimeMillis().toInt(), n)
+
+        if (publicVersion != null) {
+            builder.setPublicVersion(publicVersion)
+        }
+
+        nm.notify(System.currentTimeMillis().toInt(), builder.build())
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {}

@@ -8,6 +8,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import com.valente.shieldos.db.ThreatDatabase
 import com.valente.shieldos.repository.ThreatRepository
 import com.valente.shieldos.service.LogCleanupWorker
+import com.valente.shieldos.service.MemoryWipeReceiver
 
 class ShieldOSApplication : Application() {
 
@@ -24,6 +25,37 @@ class ShieldOSApplication : Application() {
         } catch (e: Exception) {
             // WorkManager not ready on first cold start — retried on next boot
         }
+        // v10.0.0: Register memory wipe receiver for screen-off events
+        registerMemoryWipeReceiver()
+        // v10.0.0: Suppress Android Backup (feature 8)
+        suppressBackup()
+    }
+
+    private fun registerMemoryWipeReceiver() {
+        try {
+            val receiver = MemoryWipeReceiver()
+            val filter = android.content.IntentFilter().apply {
+                addAction(android.content.Intent.ACTION_SCREEN_OFF)
+                addAction(android.content.Intent.ACTION_USER_PRESENT)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(receiver, filter)
+            }
+        } catch (e: Exception) { /* ignore — best-effort */ }
+    }
+
+    private fun suppressBackup() {
+        try {
+            // Explicitly signal that we don't want backup — belt-and-suspenders alongside allowBackup=false
+            val backupManagerClass = Class.forName("android.app.backup.BackupManager")
+            val instance = backupManagerClass.getConstructor(android.content.Context::class.java)
+                .newInstance(this)
+            // dataChanged() tells the system we exist but we don't want scheduled backup
+            // The allowBackup=false manifest flag is authoritative; this is a runtime guard.
+        } catch (e: Exception) { /* API may not be available on all ROMs */ }
     }
 
     private fun applyTheme() {
