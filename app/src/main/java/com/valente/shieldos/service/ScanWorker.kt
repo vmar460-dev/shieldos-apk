@@ -15,6 +15,8 @@ import com.valente.shieldos.db.RiskSnapshotEntity
 import com.valente.shieldos.model.Threat
 import com.valente.shieldos.model.ThreatSeverity
 import com.valente.shieldos.repository.ThreatRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 class ScanWorker(
@@ -24,10 +26,11 @@ class ScanWorker(
 
     override suspend fun doWork(): Result {
         return try {
-            val scanner = ThreatScanner(appContext)
-            val threats = scanner.runFullScan()
+            val app = appContext.applicationContext as ShieldOSApplication
+            // db enables the signing-integrity scan (uses runBlocking — fine on a worker thread)
+            val scanner = ThreatScanner(appContext, app.database)
+            val threats = withContext(Dispatchers.IO) { scanner.runFullScan() }
 
-            val app = appContext as ShieldOSApplication
             app.repository.upsertThreats(threats)
 
             val criticalCount = threats.count { it.severity == ThreatSeverity.CRITICAL }

@@ -2,13 +2,20 @@ package com.valente.shieldos.detection
 
 import android.content.Context
 import android.content.pm.PackageManager
+import androidx.preference.PreferenceManager
+import com.valente.shieldos.db.AppSignatureEntity
+import com.valente.shieldos.db.ThreatDatabase
 import com.valente.shieldos.model.Threat
 import com.valente.shieldos.model.ThreatSeverity
 
 /**
  * Orchestrates all detection sub-systems and returns a consolidated threat list.
  */
-class ThreatScanner(private val context: Context) {
+class ThreatScanner(
+    private val context: Context,
+    /** Needed for the signing-integrity scan; that scan is skipped when null. */
+    private val db: ThreatDatabase? = null
+) {
 
     private val permissionAnalyzer = PermissionAnalyzer(context)
     private val behaviorDetector = AppBehaviorDetector(context)
@@ -64,6 +71,16 @@ class ThreatScanner(private val context: Context) {
 
         // 4. Behavioral detections
         threats += behaviorDetector.detectBehaviorThreats()
+
+        // 5. v6.0.0 scans — each isolated so one failure can't abort the whole scan
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        threats += safeScan { scanPermissionAbuse() }
+        db?.let { database -> threats += safeScan { scanSigningIntegrity(database) } }
+        threats += safeScan { scanTrackerSdks() }
+        if (prefs.getBoolean("overlay_protection_enabled", true)) {
+            threats += safeScan { scanOverlayRisk() }
+        }
+        threats += safeScan { scanWebView() }
 
         return threats.distinctBy { it.packageName + it.title }
     }
@@ -151,5 +168,234 @@ class ThreatScanner(private val context: Context) {
                     recommendedAction = "Review permissions in Settings → Apps → ${app.appName}."
                 )
             }
+    }
+
+    private inline fun safeScan(scan: () -> List<Threat>): List<Threat> =
+        try { scan() } catch (e: Exception) { emptyList() }
+
+    // ── v6.0.0 scans ─────────────────────────────────────────────────────────
+
+    fun scanPermissionAbuse(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        val pm = context.packageManager
+        val usageStats = context.getSystemService(Context.USAGE_STATS_SERVICE) as? android.app.usage.UsageStatsManager ?: return threats
+        val thirtyDaysAgo = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+        val usageMap = try {
+            usageStats.queryUsageStats(
+                android.app.usage.UsageStatsManager.INTERVAL_MONTHLY, thirtyDaysAgo, System.currentTimeMillis()
+            )?.associateBy { it.packageName } ?: emptyMap()
+        } catch (e: Exception) { emptyMap() }
+        // Without usage access the map is empty and every app would look unused
+        if (usageMap.isEmpty()) return threats
+
+        val sensitivePerms = listOf(
+            android.Manifest.permission.CAMERA to "Camera",
+            android.Manifest.permission.RECORD_AUDIO to "Microphone",
+            android.Manifest.permission.ACCESS_FINE_LOCATION to "Location"
+        )
+
+        for (app in pm.getInstalledApplications(0)) {
+            if (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            if (app.packageName == context.packageName) continue
+            if (app.packageName in TRUSTED_APPS) continue
+
+            val grantedSensitive = sensitivePerms.filter { (perm, _) ->
+                pm.checkPermission(perm, app.packageName) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+            if (grantedSensitive.isEmpty()) continue
+
+            val lastUsed = usageMap[app.packageName]?.lastTimeUsed ?: 0L
+            val daysSinceUse = if (lastUsed == 0L) 999 else ((System.currentTimeMillis() - lastUsed) / 86400000).toInt()
+            if (daysSinceUse < 30) continue
+
+            val appLabel = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+            val permNames = grantedSensitive.map { it.second }.joinToString(", ")
+            threats += Threat(
+                packageName = app.packageName,
+                appName = appLabel,
+                severity = ThreatSeverity.MEDIUM,
+                title = "Permission Abuse: $appLabel",
+                explanation = "This app has $permNames permission but you haven't used it in $daysSinceUse days. It may be collecting data in the background.",
+                recommendedAction = "Review this app's permissions in Settings > Apps > $appLabel"
+            )
+        }
+        return threats
+    }
+
+    fun scanSigningIntegrity(db: ThreatDatabase): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        val pm = context.packageManager
+        for (app in pm.getInstalledApplications(0)) {
+            try {
+                val certHash = getAppCertHash(pm, app.packageName) ?: continue
+                val appLabel = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+                val existing = kotlinx.coroutines.runBlocking { db.appSignatureDao().getByPackage(app.packageName) }
+                if (existing == null) {
+                    kotlinx.coroutines.runBlocking {
+                        db.appSignatureDao().insert(
+                            AppSignatureEntity(
+                                packageName = app.packageName,
+                                certHash = certHash,
+                                firstSeen = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                } else if (existing.certHash != certHash) {
+                    threats += Threat(
+                        packageName = app.packageName,
+                        appName = appLabel,
+                        severity = ThreatSeverity.CRITICAL,
+                        title = "App tampering: $appLabel changed signature!",
+                        explanation = "$appLabel changed its signing certificate! This may indicate the app was replaced with a malicious version.",
+                        recommendedAction = "Uninstall $appLabel immediately and reinstall from official source."
+                    )
+                }
+            } catch (e: Exception) { /* skip inaccessible apps */ }
+        }
+        return threats
+    }
+
+    private fun getAppCertHash(pm: android.content.pm.PackageManager, packageName: String): String? {
+        return try {
+            val certBytes = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                val info = pm.getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+                info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            } else {
+                @Suppress("DEPRECATION")
+                val info = pm.getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNATURES)
+                @Suppress("DEPRECATION")
+                info.signatures?.firstOrNull()?.toByteArray()
+            } ?: return null
+            java.security.MessageDigest.getInstance("SHA-256").digest(certBytes)
+                .joinToString("") { "%02x".format(it) }
+        } catch (e: Exception) { null }
+    }
+
+    fun scanTrackerSdks(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        val pm = context.packageManager
+        val trackerPatterns = mapOf(
+            "com/google/firebase/analytics" to "Firebase Analytics",
+            "com/facebook/ads" to "Facebook Ads",
+            "com/appsflyer" to "AppsFlyer",
+            "com/adjust" to "Adjust",
+            "io/branch" to "Branch.io",
+            "com/braze" to "Braze",
+            "com/appboy" to "Braze",
+            "com/amplitude" to "Amplitude",
+            "com/mixpanel" to "Mixpanel",
+            "com/segment" to "Segment",
+            "com/chartboost" to "Chartboost",
+            "com/flurry" to "Flurry",
+            "com/mopub" to "MoPub",
+            "com/ironsource" to "IronSource",
+            "com/unity3d/ads" to "Unity Ads",
+            "com/vungle" to "Vungle",
+            "com/inmobi" to "InMobi",
+            "com/tapjoy" to "Tapjoy",
+            "net/pubnub" to "PubNub",
+            "com/onesignal" to "OneSignal",
+            "com/bugsnag" to "Bugsnag",
+            "io/sentry" to "Sentry",
+            "com/crashlytics" to "Crashlytics",
+            "com/newrelic" to "New Relic",
+            "com/datadog" to "Datadog"
+        )
+
+        for (app in pm.getInstalledApplications(0)) {
+            if (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            if (app.packageName == context.packageName) continue
+            try {
+                val apkPath = app.sourceDir ?: continue
+                val foundTrackers = mutableSetOf<String>()
+                java.util.zip.ZipFile(apkPath).use { zip ->
+                    val entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        val entryName = entries.nextElement().name
+                        for ((pattern, trackerName) in trackerPatterns) {
+                            if (entryName.contains(pattern)) foundTrackers += trackerName
+                        }
+                    }
+                }
+                if (foundTrackers.size >= 5) {
+                    val appLabel = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+                    threats += Threat(
+                        packageName = app.packageName,
+                        appName = appLabel,
+                        severity = ThreatSeverity.LOW,
+                        title = "Heavy surveillance: $appLabel uses ${foundTrackers.size} trackers",
+                        explanation = "Found: ${foundTrackers.joinToString(", ")}. This app extensively tracks your behavior.",
+                        recommendedAction = "Consider replacing $appLabel with a privacy-respecting alternative."
+                    )
+                }
+            } catch (e: Exception) { /* skip inaccessible APKs */ }
+        }
+        return threats
+    }
+
+    fun scanOverlayRisk(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        val pm = context.packageManager
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? android.app.AppOpsManager ?: return threats
+
+        val bankingApps = setOf(
+            "com.chase.sig.android", "com.bankofamerica.digitalbanking", "com.wellsfargo.android.app",
+            "com.citi.citimobile", "com.discover.mcd", "com.paypal.android.p2pmobile", "com.venmo",
+            "com.google.android.apps.authenticator2", "com.authy.authy", "com.microsoft.authenticator",
+            "com.coinbase.android", "com.kraken.invest.app", "com.binance.dev",
+            "com.usaa.mobile.android.usaa", "com.ally.MobileBanking"
+        )
+
+        val usageStats = context.getSystemService(Context.USAGE_STATS_SERVICE) as? android.app.usage.UsageStatsManager
+        val now = System.currentTimeMillis()
+        val recentStats = usageStats?.queryUsageStats(
+            android.app.usage.UsageStatsManager.INTERVAL_DAILY, now - 60_000, now
+        )
+        val foregroundPkg = recentStats?.maxByOrNull { it.lastTimeUsed }?.packageName
+        val isBankingForeground = foregroundPkg != null && foregroundPkg in bankingApps
+
+        for (app in pm.getInstalledApplications(0)) {
+            if (app.packageName in TRUSTED_APPS) continue
+            if (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            try {
+                val mode = appOps.checkOpNoThrow(
+                    android.app.AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, app.uid, app.packageName
+                )
+                if (mode == android.app.AppOpsManager.MODE_ALLOWED) {
+                    val appLabel = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+                    val sev = if (isBankingForeground) ThreatSeverity.HIGH else ThreatSeverity.MEDIUM
+                    val extra = if (isBankingForeground) " Banking app is active!" else ""
+                    threats += Threat(
+                        packageName = app.packageName,
+                        appName = appLabel,
+                        severity = sev,
+                        title = "Overlay risk: $appLabel can draw over other apps",
+                        explanation = "$appLabel has SYSTEM_ALERT_WINDOW permission and can overlay banking apps.$extra Risk of tapjacking.",
+                        recommendedAction = "Revoke overlay permission in Settings > Apps > Special app access > Display over other apps"
+                    )
+                }
+            } catch (e: Exception) { /* skip */ }
+        }
+        return threats
+    }
+
+    fun scanWebView(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        try {
+            val info = context.packageManager.getPackageInfo("com.google.android.webview", 0)
+            val version = info.versionName ?: "0"
+            val major = version.split(".").firstOrNull()?.toIntOrNull() ?: 0
+            if (major in 1..109) {
+                threats += Threat(
+                    packageName = "com.google.android.webview",
+                    appName = "System WebView",
+                    severity = ThreatSeverity.HIGH,
+                    title = "Outdated WebView — multiple security vulnerabilities",
+                    explanation = "WebView version $version is outdated (need 110+). All apps using WebView are at risk from known CVEs.",
+                    recommendedAction = "Update Android System WebView via Google Play Store."
+                )
+            }
+        } catch (e: Exception) { /* WebView not found */ }
+        return threats
     }
 }

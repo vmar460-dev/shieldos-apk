@@ -52,10 +52,12 @@ class LocalAIBotService : LifecycleService() {
     private var currentRiskLevel = "LOW"
     private var clipboardMonitor: ClipboardMonitor? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var wifiGuard: WifiGuardService? = null
 
     private val analysisRunnable = object : Runnable {
         override fun run() {
             runHeuristicAnalysis()
+            runExfiltrationCheck()
             handler.postDelayed(this, ANALYSIS_INTERVAL_MS)
         }
     }
@@ -72,7 +74,9 @@ class LocalAIBotService : LifecycleService() {
         }
         clipboardMonitor = ClipboardMonitor(this).also { it.start() }
         runHeuristicAnalysis()
+        runExfiltrationCheck()
         scheduleAnalysis()
+        registerWifiGuard()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -153,6 +157,74 @@ class LocalAIBotService : LifecycleService() {
         }
     }
 
+    /** Walks every installed app, so keep it off the main thread. */
+    private fun runExfiltrationCheck() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try { checkExfiltration() } catch (e: Exception) { /* best-effort */ }
+        }
+    }
+
+    private fun checkExfiltration() {
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
+        if (!prefs.getBoolean("exfiltration_detection_enabled", true)) return
+        val pm = packageManager
+        for (app in pm.getInstalledApplications(0)) {
+            if (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            try {
+                val uid = app.uid
+                val txBytes = android.net.TrafficStats.getUidTxBytes(uid)
+                if (txBytes <= 0) continue
+                val baselineKey = "exfil_baseline_${app.packageName}"
+                val baseline = prefs.getLong(baselineKey, -1L)
+                if (baseline < 0) {
+                    prefs.edit().putLong(baselineKey, txBytes).apply()
+                    continue
+                }
+                val uploaded = txBytes - baseline
+                val avgDaily = if (baseline > 0) baseline / 7 else 1L
+                if (uploaded > avgDaily * 10 && uploaded > 10 * 1024 * 1024) {
+                    val mb = uploaded / (1024 * 1024)
+                    val appLabel = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+                    lifecycleScope.launch {
+                        try {
+                            val db = (applicationContext as com.valente.shieldos.ShieldOSApplication).database
+                            db.threatDao().insert(
+                                com.valente.shieldos.model.Threat(
+                                    packageName = app.packageName,
+                                    appName = appLabel,
+                                    severity = com.valente.shieldos.model.ThreatSeverity.HIGH,
+                                    title = "Unusual data upload: $appLabel",
+                                    explanation = "$appLabel sent ${mb}MB — 10x more than its daily average. Possible data exfiltration.",
+                                    recommendedAction = "Review $appLabel and consider blocking its network access in Firewall."
+                                ).toEntity()
+                            )
+                        } catch (e: Exception) { /* ignore */ }
+                    }
+                }
+                prefs.edit().putLong(baselineKey, (baseline + txBytes) / 2).apply()
+            } catch (e: Exception) { /* skip */ }
+        }
+    }
+
+    /**
+     * Wi-Fi state broadcasts are not delivered to manifest receivers on Android 8+,
+     * so the guard is also registered here while the service is alive.
+     */
+    private fun registerWifiGuard() {
+        if (wifiGuard != null) return
+        try {
+            val receiver = WifiGuardService()
+            val filter = android.content.IntentFilter().apply {
+                addAction(android.net.wifi.WifiManager.NETWORK_STATE_CHANGED_ACTION)
+                addAction(android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION)
+            }
+            androidx.core.content.ContextCompat.registerReceiver(
+                this, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            wifiGuard = receiver
+        } catch (e: Exception) { /* ignore */ }
+    }
+
     private fun updateNotification() {
         try {
             getSystemService(NotificationManager::class.java)
@@ -200,6 +272,8 @@ class LocalAIBotService : LifecycleService() {
         handler.removeCallbacks(analysisRunnable)
         clipboardMonitor?.stop()
         clipboardMonitor = null
+        wifiGuard?.let { try { unregisterReceiver(it) } catch (e: Exception) { /* ignore */ } }
+        wifiGuard = null
         super.onDestroy()
     }
 }

@@ -161,6 +161,25 @@
                 android:value="androidx.startup" />
         </provider>
 
+        <!-- v6.0.0: Phishing Scanner -->
+        <service
+            android:name=".service.PhishingScanner"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <!-- v6.0.0: WiFi Guard -->
+        <receiver android:name=".service.WifiGuardService" android:exported="false">
+            <intent-filter>
+                <action android:name="android.net.wifi.STATE_CHANGE" />
+                <action android:name="android.net.wifi.WIFI_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <!-- v6.0.0: Backup Activity -->
+        <activity android:name=".ui.backup.BackupActivity" android:exported="false" android:label="Backup &amp; Restore" />
+
     </application>
 
 </manifest>

@@ -32,8 +32,9 @@ class FullScanWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     override suspend fun doWork(): Result {
         return try {
-            val scanner = ThreatScanner(applicationContext)
-            val threats = scanner.runFullScan()
+            val db = (applicationContext as? com.valente.shieldos.ShieldOSApplication)?.database
+            val scanner = ThreatScanner(applicationContext, db)
+            val threats = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { scanner.runFullScan() }
             showResultNotification(threats.size)
             Result.success()
         } catch (e: Exception) {

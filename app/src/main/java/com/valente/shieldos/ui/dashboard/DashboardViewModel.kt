@@ -46,7 +46,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             try {
                 val threats = withContext(Dispatchers.IO) {
-                    ThreatScanner(getApplication()).runFullScan()
+                    ThreatScanner(getApplication(), app.database).runFullScan()
                 }
                 app.repository.upsertThreats(threats)
                 ScanWorker.recordRiskSnapshot(app, threats)

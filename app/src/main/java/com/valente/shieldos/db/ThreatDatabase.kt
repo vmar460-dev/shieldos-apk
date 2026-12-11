@@ -21,9 +21,10 @@ import kotlinx.coroutines.launch
         AccessLogEntity::class,
         RiskSnapshotEntity::class,
         BlockedQueryEntity::class,
-        FirewallRuleEntity::class
+        FirewallRuleEntity::class,
+        AppSignatureEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class ThreatDatabase : RoomDatabase() {
@@ -35,6 +36,7 @@ abstract class ThreatDatabase : RoomDatabase() {
     abstract fun riskSnapshotDao(): RiskSnapshotDao
     abstract fun blockedQueryDao(): BlockedQueryDao
     abstract fun firewallRuleDao(): FirewallRuleDao
+    abstract fun appSignatureDao(): AppSignatureDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -73,6 +75,12 @@ abstract class ThreatDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS `app_signatures` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `packageName` TEXT NOT NULL, `certHash` TEXT NOT NULL, `firstSeen` INTEGER NOT NULL)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: ThreatDatabase? = null
 
@@ -94,7 +102,7 @@ abstract class ThreatDatabase : RoomDatabase() {
                             }
                         }
                     })
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                 INSTANCE = instance
                 // Pre-populate immediately if first time

@@ -31,6 +31,7 @@ import com.valente.shieldos.network.WarpManager
 import com.valente.shieldos.network.WebRtcBlocker
 import com.valente.shieldos.service.LocalAIBotService
 import com.valente.shieldos.service.ScanWorker
+import com.valente.shieldos.ui.backup.BackupActivity
 import com.valente.shieldos.ui.signatures.SignatureImportActivity
 import com.valente.shieldos.ui.vpn.VpnBypassActivity
 
@@ -78,6 +79,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private val prefs by lazy { getSharedPreferences("shield_prefs", Context.MODE_PRIVATE) }
 
+    // v6.0.0 features read their toggles from the default SharedPreferences
+    private val defaultPrefs by lazy { androidx.preference.PreferenceManager.getDefaultSharedPreferences(this) }
+
     private val smsPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -103,6 +107,7 @@ class SettingsActivity : AppCompatActivity() {
         setupV3Listeners()
         setupV4Listeners()
         setupV5Listeners()
+        setupV6Listeners()
     }
 
     private fun setupDnsSpinner() {
@@ -176,6 +181,13 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.switchAutoExport.isChecked = prefs.getBoolean("auto_export_enabled", false)
         StealthWrapper.isEnabled = prefs.getBoolean("anti_censorship_enabled", false)
+
+        // v6.0.0 new settings
+        binding.switchPhishingScanner.isChecked = defaultPrefs.getBoolean("phishing_scanner_enabled", true)
+        binding.switchClipboardAutoClear.isChecked = defaultPrefs.getBoolean("clipboard_auto_clear", true)
+        binding.switchWifiGuard.isChecked = defaultPrefs.getBoolean("wifi_guard_enabled", true)
+        binding.switchOverlayProtection.isChecked = defaultPrefs.getBoolean("overlay_protection_enabled", true)
+        binding.switchExfiltrationDetection.isChecked = defaultPrefs.getBoolean("exfiltration_detection_enabled", true)
 
         isLoadingSettings = false
 
@@ -569,5 +581,49 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
+    }
+
+    private fun setupV6Listeners() {
+        fun bindDefaultPref(switch: android.widget.CompoundButton, key: String, onChanged: (Boolean) -> Unit = {}) {
+            switch.setOnCheckedChangeListener { _, isChecked ->
+                if (isLoadingSettings) return@setOnCheckedChangeListener
+                defaultPrefs.edit().putBoolean(key, isChecked).apply()
+                onChanged(isChecked)
+            }
+        }
+        bindDefaultPref(binding.switchPhishingScanner, "phishing_scanner_enabled") { enabled ->
+            if (enabled) requestNotificationAccessIfNeeded()
+        }
+        bindDefaultPref(binding.switchClipboardAutoClear, "clipboard_auto_clear")
+        bindDefaultPref(binding.switchWifiGuard, "wifi_guard_enabled")
+        bindDefaultPref(binding.switchOverlayProtection, "overlay_protection_enabled")
+        bindDefaultPref(binding.switchExfiltrationDetection, "exfiltration_detection_enabled")
+
+        binding.btnBackupRestore.setOnClickListener {
+            try {
+                startActivity(Intent(this, BackupActivity::class.java))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Could not open Backup & Restore", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** The phishing scanner is a NotificationListenerService — it only runs once the user grants access. */
+    private fun requestNotificationAccessIfNeeded() {
+        try {
+            val granted = androidx.core.app.NotificationManagerCompat
+                .getEnabledListenerPackages(this).contains(packageName)
+            if (granted) return
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Notification Access Needed")
+                .setMessage("To scan notifications for phishing links, allow Templar Shield in the next screen.")
+                .setPositiveButton("Open Settings") { _, _ ->
+                    try {
+                        startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    } catch (e: Exception) { /* settings screen unavailable */ }
+                }
+                .setNegativeButton("Not Now", null)
+                .show()
+        } catch (e: Exception) { /* ignore */ }
     }
 }
