@@ -20,6 +20,9 @@ class ThreatRepository(
 
     val activeThreatCount: Flow<Int> = threatDao.getActiveThreatCount()
 
+    val acknowledgedThreats: Flow<List<Threat>> = threatDao.getAcknowledgedThreats()
+        .map { list -> list.map { Threat.fromEntity(it) } }
+
     suspend fun upsertThreats(threats: List<Threat>) {
         threatDao.insertAll(threats.map { it.toEntity() })
     }
@@ -33,7 +36,16 @@ class ThreatRepository(
     }
 
     suspend fun acknowledgeAll() {
-        threatDao.acknowledgeAll()
+        // Stamp the dismissal time so these show up correctly in history
+        threatDao.acknowledgeAllWithTimestamp(System.currentTimeMillis())
+    }
+
+    suspend fun acknowledgeThreat(id: Long) {
+        threatDao.acknowledgeWithTimestamp(id, System.currentTimeMillis())
+    }
+
+    suspend fun restoreThreat(id: Long) {
+        threatDao.unacknowledge(id)
     }
 
     suspend fun deleteAcknowledged() {

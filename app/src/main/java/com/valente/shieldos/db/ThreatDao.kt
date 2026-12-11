@@ -33,6 +33,18 @@ interface ThreatDao {
     @Query("UPDATE threats SET isAcknowledged = 1")
     suspend fun acknowledgeAll()
 
+    @Query("UPDATE threats SET isAcknowledged = 1, acknowledgedAt = :timestamp WHERE id = :id")
+    suspend fun acknowledgeWithTimestamp(id: Long, timestamp: Long)
+
+    @Query("UPDATE threats SET isAcknowledged = 1, acknowledgedAt = :timestamp WHERE isAcknowledged = 0")
+    suspend fun acknowledgeAllWithTimestamp(timestamp: Long)
+
+    @Query("UPDATE threats SET isAcknowledged = 0, acknowledgedAt = NULL WHERE id = :id")
+    suspend fun unacknowledge(id: Long)
+
+    @Query("SELECT * FROM threats WHERE isAcknowledged = 1 ORDER BY acknowledgedAt DESC")
+    fun getAcknowledgedThreats(): Flow<List<ThreatEntity>>
+
     @Delete
     suspend fun delete(threat: ThreatEntity)
 

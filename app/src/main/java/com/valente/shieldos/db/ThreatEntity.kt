@@ -13,5 +13,6 @@ data class ThreatEntity(
     val explanation: String,
     val recommendedAction: String,
     val timestamp: Long = System.currentTimeMillis(),
-    val isAcknowledged: Boolean = false
+    val isAcknowledged: Boolean = false,
+    val acknowledgedAt: Long? = null
 )

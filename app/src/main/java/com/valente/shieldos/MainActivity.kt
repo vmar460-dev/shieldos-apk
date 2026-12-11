@@ -3,6 +3,7 @@ package com.valente.shieldos
 import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
 import androidx.navigation.NavController
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.ui.AppBarConfiguration
@@ -21,6 +22,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep content inside the system bars (no edge-to-edge)
+        WindowCompat.setDecorFitsSystemWindows(window, true)
 
         // Show setup if mode not yet chosen
         val modeManager = ModeManager(this)

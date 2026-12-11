@@ -1,228 +1,304 @@
-# ShieldOS → Templar Shield v1.1.0 Upgrade
+# ShieldOS Templar Shield v1.6.0 UX Improvements
 
 ## Goal
-Upgrade ShieldOS to "Templar Shield" with Templar Knight branding, dark Templar theme, polished UI, app purpose detection, and Android 14 fixes. Build must stay green.
+Implement UX improvements: per-threat Acknowledge button with animation, Acknowledged History screen, Connected Devices section in Network tab, no system UI interference, threats persist until acknowledged. Build signed APK via CI.
 
 ## Project Location
 /home/vm/Proyectos/shieldos-apk
 
 ## Build Command
 ```
-cd /home/vm/Proyectos/shieldos-apk
 # No local Android SDK — build happens in GitHub Actions CI
 # Just commit + push; CI handles the rest
+cd /home/vm/Proyectos/shieldos-apk && git add -A && git commit -m 'feat: v1.6.0 - acknowledge threats, connected devices, no system UI overlap' && git push origin main
 ```
 
 ## Git / CI
 - Branch: main
 - Remote: origin → https://github.com/vmar460-dev/shieldos-apk
 - After push: `gh run watch $(gh run list --repo vmar460-dev/shieldos-apk --limit 1 --json databaseId -q '.[0].databaseId') --repo vmar460-dev/shieldos-apk --exit-status`
-- Then download: `gh run download <id> --repo vmar460-dev/shieldos-apk --name debug-apk --dir /home/vm/Downloads/shieldos-v2`
+- Then download: `gh run download <id> --repo vmar460-dev/shieldos-apk --name TemplarShield-apk --dir /home/vm/Downloads/shieldos-v7`
+- Find APK: `find /home/vm/Downloads/shieldos-v7 -name '*.apk' -exec ls -lh {} \;`
 
 ## Success Criteria
 1. All files modified as described
 2. `git push` succeeds
-3. GitHub Actions build goes green (assembleDebug)
-4. APK downloaded to /home/vm/Downloads/shieldos-v2/
+3. GitHub Actions build goes green
+4. APK downloaded to /home/vm/Downloads/shieldos-v7/
+5. APK file is > 4MB
 
 ## Color Palette (MUST USE EXACTLY)
 - background: #0A0E1A
 - surface: #141824
 - accent_gold: #C9A84C
-- accent_gold_light: #E5C97E
-- threat_critical: #FF3B30
-- threat_high: #FF9500
-- threat_medium: #FFCC00
-- threat_low: #34C759
 - text_primary: #FFFFFF
 - text_secondary: #8E8E93
+- threat_critical: #FF3B30
+
+## Current State (v1.5.0, versionCode=6)
+- ThreatEntity already has `isAcknowledged: Boolean = false` field
+- ThreatDao already has `getActiveThreats()` and `acknowledge(id)` queries
+- ThreatRepository already has `acknowledge(id)` and `acknowledgeAll()`
+- DashboardViewModel already has `acknowledgeById(id)` and `acknowledgeAll()`
+- ThreatAdapter already has `btnAcknowledge` button in XML and onClick handler
+- Database is version 1 (no migration needed since acknowledged column exists)
+- NetworkFragment is in `ui/apps/NetworkFragment.kt` (NOT `ui/network/`)
+- Nav graph references: `com.valente.shieldos.ui.apps.NetworkFragment`
 
 ## Changes Required
 
 ### 1. app/build.gradle.kts
-- Bump versionCode = 2, versionName = "1.1.0"
+- Bump versionCode = 7, versionName = "1.6.0"
+- NO other changes
 
-### 2. app/src/main/res/values/colors.xml
-Replace entirely with new Templar color palette including all colors listed above plus:
-- ic_launcher_background: #0A0E1A (REQUIRED for adaptive icon)
+### 2. MainActivity.kt - Fix system window insets
+Add `WindowCompat.setDecorFitsSystemWindows(window, true)` after `super.onCreate(savedInstanceState)`.
+Import: `androidx.core.view.WindowCompat`
+This prevents content drawing behind status bar or nav bar.
 
-### 3. app/src/main/res/values/strings.xml
-- app_name → "Templar Shield"
-- tagline → "Your Digital Knight"
-- mode_standard → "Standard Guard"
-- mode_graphene → "Hardened Guard"
-- Add: no_threats_title, no_threats_subtitle strings for empty state
-- Keep all existing strings, just update/add
+### 3. ThreatEntity.kt - Add acknowledgedAt field
+Add `val acknowledgedAt: Long? = null` field to the data class.
+The `isAcknowledged` field already exists. Just add `acknowledgedAt`.
 
-### 4. app/src/main/res/values/themes.xml
-Replace with dark Templar theme:
-- Parent: Theme.Material3.Dark.NoActionBar
-- colorPrimary: #C9A84C (gold)
-- colorSecondary: #E5C97E
-- android:windowBackground: #0A0E1A
-- colorSurface: #141824
-- colorOnSurface: #FFFFFF
-- Remove values-night/themes.xml (dark is default)
-
-### 5. app/src/main/res/drawable/ic_shield.xml
-Replace with detailed Templar Knight SVG (vector drawable, 24x24dp viewport 24x24):
-- Shield shape with Templar cross (horizontal + vertical bar in center)
-- Medieval style, monochrome white (#FFFFFF fill)
-- Path-based, no external fonts
-
-### 6. app/src/main/res/drawable/ic_launcher_foreground.xml
-Create Templar cross + sword SVG for adaptive icon foreground:
-- viewport 108x108 (adaptive icon standard)
-- Templar cross in center, sword pointing down
-- Gold color #C9A84C
-- Paths only
-
-### 7. app/src/main/res/drawable/ic_launcher_background.xml (NEW FILE)
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#0A0E1A"/>
-</shape>
-```
-
-### 8. app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_background"/>
-    <foreground android:drawable="@drawable/ic_launcher_foreground"/>
-</adaptive-icon>
-```
-
-### 9. app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
-Same content as ic_launcher.xml
-
-### 10. app/src/main/res/mipmap-*/ic_launcher.xml and ic_launcher_round.xml (hdpi/mdpi/xhdpi/xxhdpi/xxxhdpi)
-DELETE all of these XML files from mipmap-* subdirs (they conflict with the anydpi adaptive icon).
-Only keep the anydpi-v26 ones.
-
-### 11. app/src/main/res/layout/fragment_dashboard.xml
-Completely rewrite with polished dark Templar UI:
-- Large status card at top (MaterialCardView, background #141824, cornerRadius 16dp)
-  - ImageView with ic_shield (gold tint #C9A84C), 64dp
-  - TextView "PROTECTED" / "THREATS FOUND" in large bold text
-  - TextView for threat count
-- Mode badge (gold background, dark text, rounded)
-- Scan Now button (gold background #C9A84C, dark text, rounded corners)
-- Acknowledge All + Clear buttons (outlined, gold stroke)
-- Indeterminate progress bar (gold color)
-- Empty state: ic_shield large icon + "Device is Clean" text
-- RecyclerView for threats
-- Keep all existing IDs: tvModeBadge, tvThreatCount, btnScanNow, btnAcknowledgeAll, btnClearHistory, progressScan, tvNoThreats, rvThreats
-
-### 12. app/src/main/res/layout/item_threat.xml
-Rewrite with glassmorphism-style card:
-- MaterialCardView background #141824, cornerRadius 12dp, cardElevation 4dp, strokeColor #C9A84C20, strokeWidth 1dp
-- Left severity badge: vertical colored bar (4dp wide, full height)
-- Content: title (white bold), app name (gold), explanation (secondary text), recommended action (surface variant bg), Acknowledge button
-- Keep all IDs: indicatorBar, tvThreatTitle, tvThreatApp, tvThreatExplanation, tvRecommendedAction, btnAcknowledge, chipSeverity
-
-### 13. app/src/main/res/layout/item_app.xml
-Rewrite with app icon support:
-- MaterialCardView background #141824, cornerRadius 10dp
-- Left: ImageView for app icon (ivAppIcon, 48dp, placeholder ic_apps)
-- Right column: app name (tvAppName, white), package name (tvPackageName, secondary), purpose/category (tvPurpose, gold), risk progress bar (progressRisk), score + perm count row
-- Keep all existing IDs + add: ivAppIcon, tvPurpose
-
-### 14. app/src/main/res/layout/fragment_app_list.xml
-Update styling: dark background, search field dark style, count text secondary color
-
-### 15. app/src/main/res/menu/bottom_nav_menu.xml
-Verify icons are correct (ic_shield, ic_apps, ic_network, ic_settings) — no changes needed if correct
-
-### 16. app/src/main/java/com/valente/shieldos/model/AppInfo.kt
-Add `purpose: String = "Unknown"` field to data class
-
-### 17. app/src/main/java/com/valente/shieldos/ui/apps/AppInfoAdapter.kt
-Full rewrite to:
-- Load actual app icon using PackageManager in onBindViewHolder (try/catch null safety)
-- Show purpose field (tvPurpose)
-- Color-code risk label: Critical=#FF3B30, High=#FF9500, Medium=#FFCC00, Low=#34C759
-- Apply gold color to risk progress bar drawable programmatically
-
-### 18. app/src/main/java/com/valente/shieldos/ui/apps/AppListFragment.kt
-Update loadApps() to call a local `detectPurpose(packageName)` function and set it on AppInfo:
+### 4. ThreatDao.kt - Add acknowledgedAt update query
+Add a query that sets both isAcknowledged and acknowledgedAt:
 ```kotlin
-private fun detectPurpose(packageName: String): String {
-    val pkg = packageName.lowercase()
-    return when {
-        pkg.startsWith("com.android.") || pkg.startsWith("com.google.android.") -> "System"
-        listOf("bank","pay","wallet","finance","cash","credit").any { pkg.contains(it) } -> "Banking"
-        listOf("message","chat","talk","sms","messenger","signal","whatsapp","telegram").any { pkg.contains(it) } -> "Messaging"
-        listOf("browser","chrome","firefox","safari","opera","edge").any { pkg.contains(it) } -> "Browser"
-        listOf("camera","photo","gallery","picture","snap").any { pkg.contains(it) } -> "Camera/Photos"
-        listOf("shop","amazon","ebay","store","market","commerce").any { pkg.contains(it) } -> "Shopping"
-        listOf("social","facebook","instagram","twitter","tiktok","linkedin","reddit").any { pkg.contains(it) } -> "Social Media"
-        listOf("game","play","puzzle","arcade").any { pkg.contains(it) } -> "Gaming"
-        listOf("music","spotify","podcast","audio","sound").any { pkg.contains(it) } -> "Media"
-        listOf("vpn","security","antivirus","protect").any { pkg.contains(it) } -> "Security"
-        listOf("mail","email","gmail","outlook").any { pkg.contains(it) } -> "Email"
-        else -> "Utility"
+@Query("UPDATE threats SET isAcknowledged = 1, acknowledgedAt = :timestamp WHERE id = :id")
+suspend fun acknowledgeWithTimestamp(id: Long, timestamp: Long)
+
+@Query("SELECT * FROM threats WHERE isAcknowledged = 1 ORDER BY acknowledgedAt DESC")
+fun getAcknowledgedThreats(): Flow<List<ThreatEntity>>
+```
+
+### 5. ThreatDatabase.kt - Bump to version 2 with migration
+Change version from 1 to 2. Add migration:
+```kotlin
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL("ALTER TABLE threats ADD COLUMN acknowledgedAt INTEGER")
     }
 }
 ```
-Then in loadApps() after getting apps:
+Add `.addMigrations(MIGRATION_1_2)` to the Room builder.
+Remove `.fallbackToDestructiveMigration()` and replace with the migration.
+
+### 6. Threat.kt (model) - Add acknowledgedAt field
+Add `val acknowledgedAt: Long? = null` to the Threat data class.
+Update `toEntity()` to include `acknowledgedAt = acknowledgedAt`.
+Update `fromEntity()` to include `acknowledgedAt = e.acknowledgedAt`.
+
+### 7. ThreatRepository.kt - Add acknowledgeThreat with timestamp
+Add method:
 ```kotlin
-allApps = withContext(Dispatchers.IO) {
-    PermissionAnalyzer(requireContext()).getAllAppsInfo().map { app ->
-        app.copy(purpose = detectPurpose(app.packageName))
-    }
+suspend fun acknowledgeThreat(id: Long) {
+    threatDao.acknowledgeWithTimestamp(id, System.currentTimeMillis())
+}
+
+val acknowledgedThreats: Flow<List<Threat>> = threatDao.getAcknowledgedThreats()
+    .map { list -> list.map { Threat.fromEntity(it) } }
+```
+
+### 8. DashboardViewModel.kt - Add history flow + fade animation acknowledgment
+Add:
+```kotlin
+val acknowledgedThreats: StateFlow<List<Threat>> = app.repository.acknowledgedThreats
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+fun acknowledgeThreat(id: Long) {
+    viewModelScope.launch { app.repository.acknowledgeThreat(id) }
+}
+
+fun restoreThreat(id: Long) {
+    viewModelScope.launch { app.repository.restoreThreat(id) }
 }
 ```
 
-### 19. app/src/main/java/com/valente/shieldos/ui/dashboard/DashboardFragment.kt
-Update:
-- Mode names: STANDARD → "Standard Guard", GRAPHENE_OS → "Hardened Guard"
-- When threats > 0: set status text to "⚠ THREATS FOUND", red color
-- When threats == 0: set status text to "✓ PROTECTED", gold color #C9A84C
-- tvNoThreats text: "✓ Your device is clean\nNo active threats detected"
+### 9. ThreatRepository.kt - Add restoreThreat
+```kotlin
+suspend fun restoreThreat(id: Long) {
+    threatDao.unacknowledge(id)
+}
+```
 
-### 20. app/src/main/java/com/valente/shieldos/core/AppMode.kt
-Update displayName:
-- STANDARD → "Standard Guard"
-- GRAPHENE_OS → "Hardened Guard"
+### 10. ThreatDao.kt - Add unacknowledge query
+```kotlin
+@Query("UPDATE threats SET isAcknowledged = 0, acknowledgedAt = NULL WHERE id = :id")
+suspend fun unacknowledge(id: Long)
+```
 
-### 21. app/src/main/AndroidManifest.xml
-- Add foregroundServiceType for NetworkMonitorService:
-  ```xml
-  android:foregroundServiceType="specialUse"
-  ```
-  AND add permission:
-  ```xml
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
-  ```
-- Add label change: android:label="Templar Shield" in <application>
+### 11. ThreatAdapter.kt - Add fade-out animation on Acknowledge
+When user taps Acknowledge, animate the card to alpha=0 over 300ms, THEN call the onAcknowledge callback. Use `ObjectAnimator` or `ViewPropertyAnimator`:
+```kotlin
+binding.btnAcknowledge.setOnClickListener {
+    binding.root.animate()
+        .alpha(0f)
+        .setDuration(300)
+        .withEndAction { onAcknowledge(threat) }
+        .start()
+}
+```
+This makes the card fade out before removal.
 
-### 22. app/src/main/res/values-night/themes.xml
-DELETE this file (we use dark theme by default, no night variant needed).
+### 12. DashboardFragment.kt - Add History button + badge update
+Add a "View History" button that navigates to ThreatHistoryFragment.
+Show count of acknowledged threats on the button.
+Use `findNavController().navigate(R.id.threatHistoryFragment)` to navigate.
+Update the acknowledge callback to use `viewModel.acknowledgeThreat(it.id)` with animation.
 
-## IMPORTANT RULES
-1. Do NOT modify: MalwareSignatures.kt, ThreatScanner.kt, ThreatDatabase.kt, SignatureDao.kt, ThreatDao.kt, SignatureEntity.kt, ThreatEntity.kt, Threat.kt, ThreatSeverity, PermissionAnalyzer.kt, ThreatRepository.kt, ShieldOSApplication.kt, AppBehaviorDetector.kt, GrapheneOSDetector.kt
-2. Use vector drawables only — no PNG for icons
-3. Kotlin DSL only — no Java
-4. Keep ALL existing View IDs (the Kotlin code binds to them via ViewBinding)
-5. When adding ivAppIcon and tvPurpose to item_app.xml, also add them to AppInfoAdapter binding
-6. Test that all binding references exist before committing
-7. The mipmap XML files in hdpi/mdpi/xhdpi/xxhdpi/xxxhdpi dirs must be DELETED (they conflict and cause "circular reference" or "resource not found" errors)
+### 13. fragment_dashboard.xml - Add History button
+Add a MaterialButton below the secondary actions row:
+```xml
+<com.google.android.material.button.MaterialButton
+    android:id="@+id/btnViewHistory"
+    style="@style/Widget.Material3.Button.OutlinedButton"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="4dp"
+    android:text="View History (0 dismissed)"
+    android:textColor="@color/text_secondary"
+    app:cornerRadius="14dp"
+    app:strokeColor="@color/text_secondary"
+    app:strokeWidth="1dp" />
+```
+Keep all existing IDs. The button ID must be `btnViewHistory`.
+
+### 14. NEW: ThreatHistoryFragment.kt
+Create at `app/src/main/java/com/valente/shieldos/ui/dashboard/ThreatHistoryFragment.kt`:
+- Shows list of acknowledged threats using `viewModel.acknowledgedThreats`
+- Each item has: title, app name, severity chip, timestamp "Dismissed: HH:mm dd/MM/yyyy", Restore button
+- Restore calls `viewModel.restoreThreat(threat.id)`
+- Uses ThreatHistoryAdapter
+
+### 15. NEW: ThreatHistoryAdapter.kt
+Create at `app/src/main/java/com/valente/shieldos/ui/dashboard/ThreatHistoryAdapter.kt`:
+- ListAdapter<Threat, ...>
+- Shows threat title, app name, severity
+- Shows timestamp formatted as "Dismissed: HH:mm dd/MM/yyyy"
+- Has "Restore" button that calls onRestore callback
+
+### 16. NEW: fragment_threat_history.xml
+Create at `app/src/main/res/layout/fragment_threat_history.xml`:
+- LinearLayout vertical
+- Toolbar with "Threat History" title
+- RecyclerView with id `rvHistory`
+- Empty state text: "No dismissed threats"
+
+### 17. NEW: item_threat_history.xml
+Create at `app/src/main/res/layout/item_threat_history.xml`:
+- MaterialCardView with navy background
+- Title, app name, severity chip, timestamp, Restore button (gold outlined)
+- Keep consistent with item_threat.xml style
+
+### 18. nav_graph.xml - Add history destination
+Add ThreatHistoryFragment as a destination and add action from dashboardFragment to it:
+```xml
+<fragment
+    android:id="@+id/threatHistoryFragment"
+    android:name="com.valente.shieldos.ui.dashboard.ThreatHistoryFragment"
+    android:label="Threat History"
+    tools:layout="@layout/fragment_threat_history" />
+```
+Add action in dashboardFragment:
+```xml
+<action
+    android:id="@+id/action_dashboard_to_history"
+    app:destination="@id/threatHistoryFragment" />
+```
+
+### 19. NetworkFragment.kt (at ui/apps/NetworkFragment.kt) - Add Connected Devices section
+Rewrite to show connected devices info. Use ViewBinding with the updated `fragment_network.xml`.
+Show:
+- WiFi SSID (use WifiManager, requires ACCESS_WIFI_STATE permission)
+- Bluetooth paired devices (use BluetoothAdapter, requires BLUETOOTH_CONNECT on API 31+)
+- VPN status (use ConnectivityManager)
+- USB devices (use UsbManager)
+
+Each item in a RecyclerView using ConnectedDevicesAdapter.
+
+### 20. NEW: ConnectedDevicesAdapter.kt
+Create at `app/src/main/java/com/valente/shieldos/ui/network/ConnectedDevicesAdapter.kt`:
+```kotlin
+data class ConnectedDevice(
+    val icon: Int,  // drawable resource
+    val name: String,
+    val description: String,
+    val status: String,  // "SAFE", "SUSPICIOUS", "UNKNOWN"
+    val isSuspicious: Boolean = false
+)
+```
+ListAdapter showing: icon, name, description, status badge (green/red/gray).
+
+### 21. NEW: item_connected_device.xml
+Create at `app/src/main/res/layout/item_connected_device.xml`:
+- MaterialCardView
+- Icon (ImageView) on left
+- Name + description in middle
+- Status badge (TextView) on right: green for SAFE, red for SUSPICIOUS, gray for UNKNOWN
+
+### 22. fragment_network.xml - Rewrite with Connected section
+Rewrite with:
+- Header "Network Monitor"
+- Section "Connected Devices" with RecyclerView `rvConnectedDevices`
+- Refresh button `btnRefresh`
+- Original network info below in a ScrollView
+
+### 23. AndroidManifest.xml - Add WiFi and Bluetooth permissions
+Add:
+```xml
+<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+<uses-permission android:name="android.permission.USB_PERMISSION" />
+```
+
+### 24. strings.xml - Add new strings
+Add:
+```xml
+<string name="nav_history">History</string>
+<string name="view_history">View History</string>
+<string name="threat_history_title">Threat History</string>
+<string name="no_history">No dismissed threats</string>
+<string name="restore">Restore</string>
+<string name="connected_devices">Connected Devices</string>
+<string name="refresh">Refresh</string>
+<string name="status_safe">SAFE</string>
+<string name="status_suspicious">SUSPICIOUS</string>
+<string name="status_unknown">UNKNOWN</string>
+```
+
+## CRITICAL Rules
+1. Database MUST migrate from v1 to v2 (add acknowledgedAt column) — do NOT use fallbackToDestructiveMigration
+2. `WindowCompat.setDecorFitsSystemWindows(window, true)` in MainActivity before setContentView
+3. NO edge-to-edge mode
+4. ThreatHistoryFragment uses shared DashboardViewModel (via `activityViewModels()` or `by viewModels()`)  
+5. NetworkFragment is at `ui/apps/NetworkFragment.kt` — do NOT create new package `ui/network/`
+6. ConnectedDevicesAdapter should be in `ui/apps/` package or `ui/network/` — either works, just be consistent with the import in NetworkFragment
+7. All new Kotlin must compile — use `try/catch` around all Android API calls that may fail
+8. Bluetooth: on API 31+ use `BLUETOOTH_CONNECT` permission; always try/catch SecurityException
+9. The fade animation in ThreatAdapter: animate THEN remove (don't remove immediately)
+10. Keep ALL existing view IDs in layouts — ViewBinding depends on them
+
+## Existing File Locations (verify before creating)
+- `app/src/main/java/com/valente/shieldos/ui/apps/NetworkFragment.kt` (EXISTS)
+- `app/src/main/java/com/valente/shieldos/ui/dashboard/ThreatAdapter.kt` (EXISTS)
+- `app/src/main/java/com/valente/shieldos/ui/dashboard/DashboardFragment.kt` (EXISTS)
+- `app/src/main/java/com/valente/shieldos/db/ThreatEntity.kt` (EXISTS)
+- `app/src/main/java/com/valente/shieldos/db/ThreatDao.kt` (EXISTS)
 
 ## After All Changes
 1. `git add -A`
-2. `git commit -m "feat: Templar Shield v1.1.0 - dark theme, Templar branding, app purpose detection, Android 14 fixes"`
-3. `git push origin master` (or main — check)
-4. Wait for CI: `gh run watch $(gh run list --repo vmar460-dev/shieldos-apk --limit 1 --json databaseId -q '.[0].databaseId') --repo vmar460-dev/shieldos-apk --exit-status`
-5. Download: `gh run download <RUN_ID> --repo vmar460-dev/shieldos-apk --name debug-apk --dir /home/vm/Downloads/shieldos-v2`
-6. Find APK: `find /home/vm/Downloads/shieldos-v2 -name '*.apk' | head -1`
-7. Report the APK path
+2. `git commit -m "feat: v1.6.0 - acknowledge threats, connected devices, no system UI overlap"`
+3. `git push origin main`
+4. `gh run watch $(gh run list --repo vmar460-dev/shieldos-apk --limit 1 --json databaseId -q '.[0].databaseId') --repo vmar460-dev/shieldos-apk --exit-status`
+5. `gh run download <RUN_ID> --repo vmar460-dev/shieldos-apk --name TemplarShield-apk --dir /home/vm/Downloads/shieldos-v7`
+6. `find /home/vm/Downloads/shieldos-v7 -name '*.apk' -exec ls -lh {} \;`
+7. Report APK path and size
 
 ## Common Pitfalls to Avoid
-- Do NOT use @mipmap/ic_launcher inside adaptive icon XML (circular reference) — use @drawable/ic_launcher_foreground and @drawable/ic_launcher_background
-- ic_launcher_background color must exist in colors.xml
-- When deleting mipmap XML files: use `rm` on each one individually
-- Chip widget: use setChipBackgroundColorResource or chipBackgroundColor StateList
-- VpnService on Android 14: foregroundServiceType="specialUse" + FOREGROUND_SERVICE_SPECIAL_USE permission
-- After removing values-night/themes.xml, the DayNight parent in themes.xml must change to Theme.Material3.Dark.NoActionBar (not DayNight)
+- `gh run download` creates nested dir: use `find` to get real APK path
+- Room migration: add `.addMigrations(MIGRATION_1_2)` BEFORE `.build()`
+- If Bluetooth API throws SecurityException, catch it and show "Permission required"
+- WifiManager.getConnectionInfo() deprecated on API 31+ — use NetworkCallback or just try/catch
+- Do NOT use `activityViewModels()` for ThreatHistoryFragment if DashboardViewModel is not an activity-scoped VM — use regular `by viewModels()` instead
+- DashboardViewModel extends AndroidViewModel — it needs Application, not Fragment
+- `findNavController()` in Fragment requires the fragment to be attached to NavHost

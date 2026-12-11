@@ -26,6 +26,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     val activeThreatCount: StateFlow<Int> = app.repository.activeThreatCount
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
+    val acknowledgedThreats: StateFlow<List<Threat>> = app.repository.acknowledgedThreats
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _isScanning = MutableLiveData(false)
     val isScanning: LiveData<Boolean> = _isScanning
 
@@ -64,6 +67,14 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun acknowledgeById(id: Long) {
         viewModelScope.launch { app.repository.acknowledge(id) }
+    }
+
+    fun acknowledgeThreat(id: Long) {
+        viewModelScope.launch { app.repository.acknowledgeThreat(id) }
+    }
+
+    fun restoreThreat(id: Long) {
+        viewModelScope.launch { app.repository.restoreThreat(id) }
     }
 
     fun clearAcknowledged() {

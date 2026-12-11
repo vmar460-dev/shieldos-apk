@@ -17,4 +17,14 @@
     <string name="threat_severity_medium">MEDIUM</string>
     <string name="threat_severity_high">HIGH</string>
     <string name="threat_severity_critical">CRITICAL</string>
+    <string name="nav_history">History</string>
+    <string name="view_history">View History</string>
+    <string name="threat_history_title">Threat History</string>
+    <string name="no_history">No dismissed threats</string>
+    <string name="restore">Restore</string>
+    <string name="connected_devices">Connected Devices</string>
+    <string name="refresh">Refresh</string>
+    <string name="status_safe">SAFE</string>
+    <string name="status_suspicious">SUSPICIOUS</string>
+    <string name="status_unknown">UNKNOWN</string>
 </resources>

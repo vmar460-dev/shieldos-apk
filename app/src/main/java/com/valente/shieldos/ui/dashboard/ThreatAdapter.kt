@@ -18,6 +18,11 @@ class ThreatAdapter(
         RecyclerView.ViewHolder(binding.root) {
 
         fun bind(threat: Threat) {
+            // Recycled views may still be faded out / mid-animation
+            binding.root.animate().cancel()
+            binding.root.alpha = 1f
+            binding.btnAcknowledge.isEnabled = true
+
             binding.tvThreatTitle.text = threat.title
             binding.tvThreatApp.text = threat.appName
             binding.tvThreatExplanation.text = threat.explanation
@@ -38,7 +43,15 @@ class ThreatAdapter(
                 android.content.res.ColorStateList.valueOf(color)
             binding.indicatorBar.setBackgroundColor(color)
 
-            binding.btnAcknowledge.setOnClickListener { onAcknowledge(threat) }
+            binding.btnAcknowledge.setOnClickListener {
+                binding.btnAcknowledge.isEnabled = false
+                // Fade the card out, THEN acknowledge (which removes it from the list)
+                binding.root.animate()
+                    .alpha(0f)
+                    .setDuration(300)
+                    .withEndAction { onAcknowledge(threat) }
+                    .start()
+            }
         }
     }
 

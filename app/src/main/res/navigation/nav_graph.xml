@@ -10,7 +10,17 @@
         android:id="@+id/dashboardFragment"
         android:name="com.valente.shieldos.ui.dashboard.DashboardFragment"
         android:label="Dashboard"
-        tools:layout="@layout/fragment_dashboard" />
+        tools:layout="@layout/fragment_dashboard">
+        <action
+            android:id="@+id/action_dashboard_to_history"
+            app:destination="@id/threatHistoryFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/threatHistoryFragment"
+        android:name="com.valente.shieldos.ui.dashboard.ThreatHistoryFragment"
+        android:label="Threat History"
+        tools:layout="@layout/fragment_threat_history" />
 
     <fragment
         android:id="@+id/appListFragment"

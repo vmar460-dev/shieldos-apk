@@ -119,6 +119,19 @@
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
+        <!-- Acknowledged history -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnViewHistory"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="View History (0 dismissed)"
+            android:textColor="@color/text_secondary"
+            app:cornerRadius="14dp"
+            app:strokeColor="@color/text_secondary"
+            app:strokeWidth="1dp" />
+
         <!-- Scan progress -->
         <ProgressBar
             android:id="@+id/progressScan"

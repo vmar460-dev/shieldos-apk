@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.valente.shieldos.detection.MalwareSignatures
 import kotlinx.coroutines.CoroutineScope
@@ -12,7 +13,7 @@ import kotlinx.coroutines.launch
 
 @Database(
     entities = [ThreatEntity::class, SignatureEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class ThreatDatabase : RoomDatabase() {
@@ -21,6 +22,12 @@ abstract class ThreatDatabase : RoomDatabase() {
     abstract fun signatureDao(): SignatureDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE threats ADD COLUMN acknowledgedAt INTEGER")
+            }
+        }
+
         @Volatile
         private var INSTANCE: ThreatDatabase? = null
 
@@ -42,7 +49,7 @@ abstract class ThreatDatabase : RoomDatabase() {
                             }
                         }
                     })
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_1_2)
                     .build()
                 INSTANCE = instance
                 // Pre-populate immediately if first time

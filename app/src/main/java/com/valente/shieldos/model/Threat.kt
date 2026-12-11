@@ -26,7 +26,8 @@ data class Threat(
     val explanation: String,
     val recommendedAction: String,
     val timestamp: Long = System.currentTimeMillis(),
-    val isAcknowledged: Boolean = false
+    val isAcknowledged: Boolean = false,
+    val acknowledgedAt: Long? = null
 ) {
     fun toEntity(): ThreatEntity = ThreatEntity(
         id = id,
@@ -37,7 +38,8 @@ data class Threat(
         explanation = explanation,
         recommendedAction = recommendedAction,
         timestamp = timestamp,
-        isAcknowledged = isAcknowledged
+        isAcknowledged = isAcknowledged,
+        acknowledgedAt = acknowledgedAt
     )
 
     companion object {
@@ -50,7 +52,8 @@ data class Threat(
             explanation = e.explanation,
             recommendedAction = e.recommendedAction,
             timestamp = e.timestamp,
-            isAcknowledged = e.isAcknowledged
+            isAcknowledged = e.isAcknowledged,
+            acknowledgedAt = e.acknowledgedAt
         )
     }
 }

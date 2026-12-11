@@ -10,8 +10,10 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.snackbar.Snackbar
+import com.valente.shieldos.R
 import com.valente.shieldos.core.AppMode
 import com.valente.shieldos.databinding.FragmentDashboardBinding
 import kotlinx.coroutines.launch
@@ -49,7 +51,8 @@ class DashboardFragment : Fragment() {
 
     private fun setupRecyclerView() {
         threatAdapter = ThreatAdapter { threat ->
-            viewModel.acknowledgeById(threat.id)
+            // Adapter fades the card out first, then invokes this callback
+            viewModel.acknowledgeThreat(threat.id)
         }
         binding.rvThreats.apply {
             layoutManager = LinearLayoutManager(requireContext())
@@ -67,6 +70,16 @@ class DashboardFragment : Fragment() {
         binding.btnClearHistory.setOnClickListener {
             viewModel.clearAcknowledged()
         }
+        binding.btnViewHistory.setOnClickListener {
+            try {
+                val nav = findNavController()
+                if (nav.currentDestination?.id == R.id.dashboardFragment) {
+                    nav.navigate(R.id.threatHistoryFragment)
+                }
+            } catch (e: Exception) {
+                // Not attached to a NavHost / already navigating — ignore
+            }
+        }
     }
 
     private fun observeViewModel() {
@@ -80,6 +93,12 @@ class DashboardFragment : Fragment() {
                         binding.tvNoThreats.visibility = emptyVisibility
                         binding.rvThreats.visibility =
                             if (threats.isEmpty()) View.GONE else View.VISIBLE
+                    }
+                }
+                launch {
+                    viewModel.acknowledgedThreats.collect { dismissed ->
+                        binding.btnViewHistory.text =
+                            "${getString(R.string.view_history)} (${dismissed.size} dismissed)"
                     }
                 }
                 launch {
