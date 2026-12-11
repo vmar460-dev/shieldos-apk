@@ -35,7 +35,15 @@ class SettingsActivity : AppCompatActivity() {
             startVpnService()
         } else {
             binding.switchVpnMonitor.isChecked = false
-            Toast.makeText(this, "VPN permission denied", Toast.LENGTH_SHORT).show()
+            modeManager.setVpnMonitorEnabled(false)
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Permission Needed")
+                .setMessage("You tapped Cancel on the VPN screen. To use Network Monitor:\n\n1. Tap the Network Monitor switch again\n2. Tap Continue\n3. On the Android screen that appears, tap OK\n\nWithout this, the app cannot see network traffic.")
+                .setPositiveButton("Try Again") { _, _ ->
+                    binding.switchVpnMonitor.isChecked = true
+                }
+                .setNegativeButton("Not Now", null)
+                .show()
         }
     }
 
@@ -101,12 +109,22 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.switchVpnMonitor.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) {
-                val intent = VpnService.prepare(this)
-                if (intent != null) {
-                    vpnPermissionLauncher.launch(intent)
-                } else {
-                    startVpnService()
-                }
+                // Explain what's about to happen before the system dialog
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("Network Monitor")
+                    .setMessage("Android will now ask permission to create a VPN connection.\n\nThis VPN stays ONLY on your phone — no data goes to any server. It lets Templar Shield see what your apps are doing on the network.\n\nTap OK on the next screen to allow it.")
+                    .setPositiveButton("Continue") { _, _ ->
+                        val intent = VpnService.prepare(this)
+                        if (intent != null) {
+                            vpnPermissionLauncher.launch(intent)
+                        } else {
+                            startVpnService()
+                        }
+                    }
+                    .setNegativeButton("Cancel") { _, _ ->
+                        binding.switchVpnMonitor.isChecked = false
+                    }
+                    .show()
             } else {
                 stopService(Intent(this, NetworkMonitorService::class.java))
                 modeManager.setVpnMonitorEnabled(false)
