@@ -13,6 +13,43 @@ class ThreatScanner(private val context: Context) {
     private val permissionAnalyzer = PermissionAnalyzer(context)
     private val behaviorDetector = AppBehaviorDetector(context)
 
+    /**
+     * Well-known legitimate apps that use broad permissions for valid reasons.
+     * These are excluded from permission-combo and high-risk-score false positives.
+     * Signature database matches still apply (package name must be exact).
+     */
+    private val TRUSTED_APPS = setOf(
+        "com.whatsapp",                        // WhatsApp
+        "com.whatsapp.w4b",                    // WhatsApp Business
+        "com.amazon.mShop.android.shopping",   // Amazon Shopping
+        "com.amazon.avod.thirdpartyclient",    // Amazon Prime Video
+        "com.google.android.gm",              // Gmail
+        "com.google.android.apps.maps",       // Google Maps
+        "com.google.android.youtube",         // YouTube
+        "com.google.android.googlequicksearchbox", // Google Search
+        "com.facebook.katana",                // Facebook
+        "com.instagram.android",              // Instagram
+        "com.twitter.android",               // Twitter/X
+        "com.snapchat.android",              // Snapchat
+        "com.spotify.music",                 // Spotify
+        "com.netflix.mediaclient",           // Netflix
+        "com.ubercab",                       // Uber
+        "com.paypal.android.p2pmobile",      // PayPal
+        "com.bankofamerica.digitalbanking",  // Bank of America
+        "com.chase.sig.android",             // Chase Bank
+        "com.microsoft.teams",               // Microsoft Teams
+        "com.microsoft.outlook",             // Outlook
+        "com.zoom.videomeetings",            // Zoom
+        "com.skype.raider",                  // Skype
+        "org.telegram.messenger",            // Telegram
+        "com.discord",                       // Discord
+        "com.google.android.apps.photos",   // Google Photos
+        "com.google.android.dialer",        // Google Phone
+        "com.android.chrome",               // Chrome
+        "org.mozilla.firefox",              // Firefox
+        "com.microsoft.launcher",           // Microsoft Launcher
+    )
+
     fun runFullScan(): List<Threat> {
         val threats = mutableListOf<Threat>()
 
@@ -72,6 +109,7 @@ class ThreatScanner(private val context: Context) {
         for (pkg in installed) {
             if (pkg.applicationInfo == null) continue
             if (pkg.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            if (pkg.packageName in TRUSTED_APPS) continue  // skip known legitimate apps
             val perms = pkg.requestedPermissions?.toList() ?: continue
             val combos = permissionAnalyzer.analyzeCombo(perms)
             if (combos.isEmpty()) continue
@@ -98,7 +136,7 @@ class ThreatScanner(private val context: Context) {
 
     private fun scanHighRiskScoreApps(alreadyFlagged: Set<String>): List<Threat> {
         return permissionAnalyzer.getAllAppsInfo()
-            .filter { it.riskScore >= 60 && it.packageName !in alreadyFlagged && !it.isSystemApp }
+            .filter { it.riskScore >= 60 && it.packageName !in alreadyFlagged && !it.isSystemApp && it.packageName !in TRUSTED_APPS }
             .map { app ->
                 val sev = when {
                     app.riskScore >= 80 -> ThreatSeverity.CRITICAL
