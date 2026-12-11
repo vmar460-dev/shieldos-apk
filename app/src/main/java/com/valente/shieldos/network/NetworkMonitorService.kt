@@ -176,6 +176,24 @@ class NetworkMonitorService : VpnService() {
             try { builder.setBlocking(true) } catch (e: Exception) { /* ignore */ }
         }
 
+        // Auto-bypass: proxy/VPN apps that need direct access to work
+        val autoBypass = listOf(
+            "net.mullvad.mullvadvpn",           // Mullvad
+            "com.shadowsocks",                   // ShadowSocks
+            "com.github.shadowsocks",            // ShadowSocks by Max Lv
+            "com.v2ray.ang",                     // V2Ray
+            "org.torproject.android",            // Orbot (Tor)
+            "org.torproject.torbrowser",         // Tor Browser
+            "com.wireguard.android",             // WireGuard
+            "de.blinkt.openvpn",                 // OpenVPN
+            "com.expressvpn.vpn",               // ExpressVPN
+            "com.nordvpn.android",              // NordVPN
+            "com.privateinternetaccess.android" // PIA VPN
+        )
+        for (pkg in autoBypass) {
+            try { builder.addDisallowedApplication(pkg) } catch (e: Exception) { /* not installed */ }
+        }
+
         // Apply per-app bypass list from prefs
         for (pkg in getBypassList()) {
             try { builder.addDisallowedApplication(pkg) } catch (e: Exception) { /* ignore */ }
