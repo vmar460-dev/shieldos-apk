@@ -49,6 +49,9 @@ class NetworkMonitorService : VpnService() {
     private var monitorThread: Thread? = null
     private val blockedPackages = mutableSetOf<String>()
 
+    // v6.1.0: Local proxy for combined WARP + inspection mode
+    private var warpLocalProxy: WarpLocalProxy? = null
+
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lastLogged = HashMap<String, Long>()
     private val uidAppCache = HashMap<Int, Pair<String, String>>()
@@ -238,6 +241,12 @@ class NetworkMonitorService : VpnService() {
         vpnInterface = builder.establish() ?: return
         isRunning.set(true)
 
+        // v6.1.0: Start local proxy if combined mode is active
+        val combinedMode = prefs.getBoolean("warp_combined_mode", false)
+        if (combinedMode) {
+            warpLocalProxy = WarpLocalProxy(this).also { it.start() }
+        }
+
         startForeground(NOTIFICATION_ID, buildNotification())
 
         try {
@@ -255,6 +264,9 @@ class NetworkMonitorService : VpnService() {
 
     private fun stopVpn() {
         isRunning.set(false)
+        // v6.1.0: Stop local proxy
+        warpLocalProxy?.stop()
+        warpLocalProxy = null
         monitorThread?.interrupt()
         vpnInterface?.close()
         vpnInterface = null
@@ -350,6 +362,57 @@ class NetworkMonitorService : VpnService() {
                     try {
                         if (daitaRandom.nextInt(100) < 20) Thread.sleep(daitaRandom.nextInt(10).toLong() + 1L)
                     } catch (e: InterruptedException) { break }
+                }
+
+                // v6.1.0: Combined WARP mode — redirect port 80/443 TCP SYNs to local proxy
+                val proxy = warpLocalProxy
+                if (proxy != null && version == 4) {
+                    val proxyPort = WarpLocalProxy.proxyPort
+                    if (proxyPort > 0) {
+                        val proto = buffer.get(9).toInt() and 0xFF
+                        if (proto == 6) { // TCP only
+                            val ipHdrLen = (buffer.get(0).toInt() and 0x0F) * 4
+                            if (length >= ipHdrLen + 20) {
+                                val dstPort = ((buffer.get(ipHdrLen + 2).toInt() and 0xFF) shl 8) or
+                                    (buffer.get(ipHdrLen + 3).toInt() and 0xFF)
+                                val tcpFlags = buffer.get(ipHdrLen + 13).toInt() and 0xFF
+                                val isSyn = (tcpFlags and 0x02) != 0 && (tcpFlags and 0x10) == 0
+                                if ((dstPort == 80 || dstPort == 443) && isSyn) {
+                                    val d1 = buffer.get(16).toInt() and 0xFF
+                                    val d2 = buffer.get(17).toInt() and 0xFF
+                                    val d3 = buffer.get(18).toInt() and 0xFF
+                                    val d4 = buffer.get(19).toInt() and 0xFF
+                                    // Skip private/loopback/link-local IPs
+                                    val isPrivate = d1 == 10 ||
+                                        (d1 == 172 && d2 in 16..31) ||
+                                        (d1 == 192 && d2 == 168) ||
+                                        d1 == 127 || d1 == 0 ||
+                                        (d1 == 169 && d2 == 254)
+                                    if (!isPrivate) {
+                                        val origDstIp = "$d1.$d2.$d3.$d4"
+                                        val srcPort = ((buffer.get(ipHdrLen).toInt() and 0xFF) shl 8) or
+                                            (buffer.get(ipHdrLen + 1).toInt() and 0xFF)
+                                        // Store original destination for the proxy to look up
+                                        WarpLocalProxy.connectionTable[srcPort] = origDstIp to dstPort
+                                        // Rewrite packet: dst IP → 127.0.0.1, dst port → proxyPort
+                                        val pkt = buffer.array().copyOfRange(0, length)
+                                        pkt[16] = 127; pkt[17] = 0; pkt[18] = 0; pkt[19] = 1
+                                        pkt[ipHdrLen + 2] = ((proxyPort shr 8) and 0xFF).toByte()
+                                        pkt[ipHdrLen + 3] = (proxyPort and 0xFF).toByte()
+                                        // Recalculate IP header checksum
+                                        pkt[10] = 0; pkt[11] = 0
+                                        val cksum = ipChecksum(pkt, ipHdrLen)
+                                        pkt[10] = ((cksum shr 8) and 0xFF).toByte()
+                                        pkt[11] = (cksum and 0xFF).toByte()
+                                        // Clear TCP checksum (TUN interface accepts without it)
+                                        pkt[ipHdrLen + 16] = 0; pkt[ipHdrLen + 17] = 0
+                                        outputStream.write(pkt, 0, length)
+                                        continue
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 outputStream.write(buffer.array(), 0, length)
@@ -662,6 +725,18 @@ class NetworkMonitorService : VpnService() {
         blockedPackages.add(packageName)
     }
 
+    /** RFC-1071 IP header checksum. */
+    private fun ipChecksum(pkt: ByteArray, headerLen: Int): Int {
+        var sum = 0
+        var i = 0
+        while (i < headerLen - 1) {
+            sum += ((pkt[i].toInt() and 0xFF) shl 8) or (pkt[i + 1].toInt() and 0xFF)
+            i += 2
+        }
+        while (sum ushr 16 != 0) sum = (sum and 0xFFFF) + (sum ushr 16)
+        return sum.inv() and 0xFFFF
+    }
+
     private fun buildNotification(): Notification {
         val openIntent = PendingIntent.getActivity(
             this, 0,
@@ -674,7 +749,12 @@ class NetworkMonitorService : VpnService() {
         val dnsLeakActive = prefs.getBoolean("dns_leak_protection", true)
         val daitaActive = prefs.getBoolean("daita_enabled", false)
         val warpConnected = WarpManager.currentStatus == WarpManager.WarpStatus.CONNECTED
-        val features = StringBuilder(if (warpConnected) "WARP Active | IP Hidden" else "Monitoring connections")
+        val combinedModeActive = prefs.getBoolean("warp_combined_mode", false) && warpLocalProxy != null
+        val features = StringBuilder(when {
+            combinedModeActive -> "Combined: Inspection + WARP active"
+            warpConnected -> "WARP Active | IP Hidden"
+            else -> "Monitoring connections"
+        })
         if (torEnabled) {
             val torLabel = when {
                 TorManager.isRunning() -> "Tor Connected"

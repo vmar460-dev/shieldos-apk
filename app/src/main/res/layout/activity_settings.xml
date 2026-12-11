@@ -566,6 +566,31 @@
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:text="WARP / WireGuard Server Selection" android:layout_marginBottom="16dp"/>
 
+            <!-- v6.1.0: Combined WARP + Inspection Mode -->
+            <View android:layout_width="match_parent" android:layout_height="1dp"
+                android:background="?attr/colorControlNormal" android:layout_marginVertical="16dp"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Combined Mode (v6.1.0)" android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="?attr/colorPrimary" android:layout_marginBottom="8dp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical"
+                android:layout_marginBottom="8dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="Inspection + IP Hiding (Combined)"
+                        android:textAppearance="?attr/textAppearanceBodyLarge"/>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="Run local security scan AND hide IP via Cloudflare WARP simultaneously. Hides IP for HTTP/HTTPS traffic while keeping full security scanning active."
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant"/>
+                </LinearLayout>
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchWarpCombinedMode"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"/>
+            </LinearLayout>
+
             <!-- Firewall Section -->
             <View android:layout_width="match_parent" android:layout_height="1dp"
                 android:background="?attr/colorControlNormal" android:layout_marginVertical="16dp"/>

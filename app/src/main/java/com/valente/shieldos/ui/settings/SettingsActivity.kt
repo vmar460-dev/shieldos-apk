@@ -108,6 +108,7 @@ class SettingsActivity : AppCompatActivity() {
         setupV4Listeners()
         setupV5Listeners()
         setupV6Listeners()
+        setupV61Listeners()
     }
 
     private fun setupDnsSpinner() {
@@ -188,6 +189,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchWifiGuard.isChecked = defaultPrefs.getBoolean("wifi_guard_enabled", true)
         binding.switchOverlayProtection.isChecked = defaultPrefs.getBoolean("overlay_protection_enabled", true)
         binding.switchExfiltrationDetection.isChecked = defaultPrefs.getBoolean("exfiltration_detection_enabled", true)
+
+        // v6.1.0 combined mode
+        binding.switchWarpCombinedMode.isChecked = prefs.getBoolean("warp_combined_mode", false)
 
         isLoadingSettings = false
 
@@ -625,5 +629,37 @@ class SettingsActivity : AppCompatActivity() {
                 .setNegativeButton("Not Now", null)
                 .show()
         } catch (e: Exception) { /* ignore */ }
+    }
+
+    // v6.1.0: Combined WARP + local inspection mode
+    private fun setupV61Listeners() {
+        binding.switchWarpCombinedMode.setOnCheckedChangeListener { _, isChecked ->
+            if (isLoadingSettings) return@setOnCheckedChangeListener
+            if (isChecked) {
+                // Stop any standalone WARP tunnel (can't share VPN slot)
+                WarpManager.stopWarpTunnel(this)
+                prefs.edit().putBoolean("warp_combined_mode", true).apply()
+                // Restart NetworkMonitorService to pick up the new mode
+                if (modeManager.isVpnMonitorEnabled()) {
+                    val stopIntent = Intent(this, NetworkMonitorService::class.java).apply {
+                        action = NetworkMonitorService.ACTION_STOP
+                    }
+                    startService(stopIntent)
+                    android.os.Handler(mainLooper).postDelayed({
+                        if (modeManager.isVpnMonitorEnabled()) {
+                            val startIntent = Intent(this, NetworkMonitorService::class.java).apply {
+                                action = NetworkMonitorService.ACTION_START
+                            }
+                            startService(startIntent)
+                        }
+                    }, 1500)
+                }
+                Toast.makeText(this, "Combined Mode ON — Inspection + IP hiding via WARP active", Toast.LENGTH_LONG).show()
+            } else {
+                prefs.edit().putBoolean("warp_combined_mode", false).apply()
+                notifyVpnRestartNeeded()
+                Toast.makeText(this, "Combined Mode OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }
