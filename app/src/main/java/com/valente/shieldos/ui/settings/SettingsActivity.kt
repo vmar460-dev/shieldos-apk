@@ -1,17 +1,27 @@
 package com.valente.shieldos.ui.settings
 
+import android.Manifest
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
+import com.valente.shieldos.ShieldDeviceAdminReceiver
 import com.valente.shieldos.core.AppMode
 import com.valente.shieldos.core.ModeManager
 import com.valente.shieldos.databinding.ActivitySettingsBinding
 import com.valente.shieldos.network.NetworkMonitorService
+import com.valente.shieldos.service.LocalAIBotService
 import com.valente.shieldos.service.ScanWorker
+import com.valente.shieldos.ui.signatures.SignatureImportActivity
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -29,6 +39,16 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private val prefs by lazy { getSharedPreferences("shield_prefs", Context.MODE_PRIVATE) }
+
+    private val smsPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(this, "Without SMS permission the panic contact can't be texted", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
@@ -39,6 +59,7 @@ class SettingsActivity : AppCompatActivity() {
         modeManager = ModeManager(this)
         loadCurrentSettings()
         setupListeners()
+        setupV2Listeners()
     }
 
     private fun loadCurrentSettings() {
@@ -51,6 +72,9 @@ class SettingsActivity : AppCompatActivity() {
 
         val interval = modeManager.getScanIntervalHours()
         binding.etScanInterval.setText(interval.toString())
+
+        binding.switchAiBot.isChecked = prefs.getBoolean("ai_bot_enabled", true)
+        binding.etPanicContact.setText(prefs.getString("panic_contact", ""))
     }
 
     private fun setupListeners() {
@@ -95,6 +119,68 @@ class SettingsActivity : AppCompatActivity() {
             ScanWorker.schedule(this)
             Toast.makeText(this, "Scan interval set to $hours hour(s)", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun setupV2Listeners() {
+        binding.switchAiBot.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("ai_bot_enabled", isChecked).apply()
+            try {
+                if (isChecked) LocalAIBotService.start(this) else LocalAIBotService.stop(this)
+            } catch (e: Exception) {
+                Toast.makeText(this, "Could not change AI bot state", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        binding.etPanicContact.doAfterTextChanged { text ->
+            prefs.edit().putString("panic_contact", text?.toString()?.trim().orEmpty()).apply()
+        }
+        // Once a contact has been entered, ask for the SMS permission panic mode needs
+        binding.etPanicContact.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) requestSmsPermissionIfNeeded()
+        }
+        binding.etPanicContact.setOnEditorActionListener { v, _, _ ->
+            v.clearFocus()
+            false
+        }
+
+        binding.btnDeviceAdmin.setOnClickListener {
+            try {
+                val admin = ComponentName(this, ShieldDeviceAdminReceiver::class.java)
+                val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+                if (dpm.isAdminActive(admin)) {
+                    Toast.makeText(this, "Device admin is already enabled", Toast.LENGTH_SHORT).show()
+                } else {
+                    startActivity(
+                        Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                            .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
+                            .putExtra(
+                                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                "Lets Templar Shield lock the screen when panic mode is activated."
+                            )
+                    )
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this, "Device admin is not available on this device", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        binding.btnImportSignatures.setOnClickListener {
+            try {
+                startActivity(Intent(this, SignatureImportActivity::class.java))
+            } catch (e: Exception) { /* ignore */ }
+        }
+    }
+
+    private fun requestSmsPermissionIfNeeded() {
+        try {
+            val contact = binding.etPanicContact.text?.toString()?.trim().orEmpty()
+            if (contact.isNotEmpty() &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+            }
+        } catch (e: Exception) { /* ignore */ }
     }
 
     private fun startVpnService() {

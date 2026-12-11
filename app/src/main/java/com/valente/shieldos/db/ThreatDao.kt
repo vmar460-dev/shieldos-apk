@@ -15,6 +15,12 @@ interface ThreatDao {
     @Query("SELECT COUNT(*) FROM threats WHERE isAcknowledged = 0")
     fun getActiveThreatCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM threats WHERE isAcknowledged = 1")
+    suspend fun getAcknowledgedCount(): Int
+
+    @Query("SELECT DISTINCT packageName FROM threats WHERE isAcknowledged = 0")
+    suspend fun getActiveThreatPackages(): List<String>
+
     @Query("SELECT * FROM threats WHERE id = :id")
     suspend fun getThreatById(id: Long): ThreatEntity?
 

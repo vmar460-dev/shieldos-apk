@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0A0E1A"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:text="@string/timeline_title"
+        android:textColor="#C9A84C"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+
+    <com.valente.shieldos.ui.timeline.RiskChartView
+        android:id="@+id/riskChartView"
+        android:layout_width="match_parent"
+        android:layout_height="300dp"
+        android:background="#141824" />
+
+    <!-- Legend -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:background="#34C759" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginEnd="16dp"
+            android:text="Low (0–30)"
+            android:textColor="#8E8E93"
+            android:textSize="12sp" />
+
+        <View
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:background="#FFCC00" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginEnd="16dp"
+            android:text="Medium (30–60)"
+            android:textColor="#8E8E93"
+            android:textSize="12sp" />
+
+        <View
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:background="#FF3B30" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="High (60–100)"
+            android:textColor="#8E8E93"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="Risk score recorded after each scan, last 30 days."
+        android:textColor="#8E8E93"
+        android:textSize="12sp" />
+
+</LinearLayout>

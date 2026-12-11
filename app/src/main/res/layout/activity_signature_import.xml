@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0A0E1A"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:text="Import Threat Signatures"
+            android:textColor="#C9A84C"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnPickFile"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="📂 Pick JSON File" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:labelFor="@+id/etSignatureUrl"
+            android:text="Signature list URL (https)"
+            android:textColor="#8E8E93"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/etSignatureUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="https://example.com/signatures.json"
+            android:importantForAutofill="no"
+            android:inputType="textUri"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#5A5A60"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnImportUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="⬇ Import from URL" />
+
+        <Button
+            android:id="@+id/btnExport"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="📤 Export" />
+
+        <TextView
+            android:id="@+id/tvImportStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:textColor="#34C759"
+            android:textSize="14sp" />
+
+    </LinearLayout>
+</ScrollView>

@@ -38,6 +38,13 @@ class ShieldService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         startForeground(NOTIFICATION_ID, buildNotification())
+
+        try {
+            val prefs = getSharedPreferences("shield_prefs", Context.MODE_PRIVATE)
+            if (prefs.getBoolean("ai_bot_enabled", true)) {
+                com.valente.shieldos.service.LocalAIBotService.start(this)
+            }
+        } catch (e: Exception) { /* AI bot is optional */ }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

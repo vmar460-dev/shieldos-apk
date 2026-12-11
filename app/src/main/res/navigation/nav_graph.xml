@@ -14,6 +14,9 @@
         <action
             android:id="@+id/action_dashboard_to_history"
             app:destination="@id/threatHistoryFragment" />
+        <action
+            android:id="@+id/action_dashboard_to_timeline"
+            app:destination="@id/timelineFragment" />
     </fragment>
 
     <fragment
@@ -33,5 +36,17 @@
         android:name="com.valente.shieldos.ui.apps.NetworkFragment"
         android:label="Network"
         tools:layout="@layout/fragment_network" />
+
+    <fragment
+        android:id="@+id/accessLogFragment"
+        android:name="com.valente.shieldos.ui.access.AccessLogFragment"
+        android:label="Access Log"
+        tools:layout="@layout/fragment_access_log" />
+
+    <fragment
+        android:id="@+id/timelineFragment"
+        android:name="com.valente.shieldos.ui.timeline.TimelineFragment"
+        android:label="Risk Timeline"
+        tools:layout="@layout/fragment_timeline" />
 
 </navigation>

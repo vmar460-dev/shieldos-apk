@@ -46,6 +46,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     ThreatScanner(getApplication()).runFullScan()
                 }
                 app.repository.upsertThreats(threats)
+                ScanWorker.recordRiskSnapshot(app, threats)
                 val critical = threats.count { it.severity == ThreatSeverity.CRITICAL }
                 val high = threats.count { it.severity == ThreatSeverity.HIGH }
                 _scanMessage.value = when {

@@ -16,4 +16,9 @@
         android:icon="@drawable/ic_network"
         android:title="@string/nav_network" />
 
+    <item
+        android:id="@+id/accessLogFragment"
+        android:icon="@drawable/ic_shield"
+        android:title="@string/nav_access" />
+
 </menu>

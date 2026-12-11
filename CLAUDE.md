@@ -1,304 +1,265 @@
-# ShieldOS Templar Shield v1.6.0 UX Improvements
+# Templar Shield — v2.0.0 Feature Upgrade
 
 ## Goal
-Implement UX improvements: per-threat Acknowledge button with animation, Acknowledged History screen, Connected Devices section in Network tab, no system UI interference, threats persist until acknowledged. Build signed APK via CI.
+Implement 9 major security features and release a signed APK v2.0.0 (versionCode=9).
 
 ## Project Location
 /home/vm/Proyectos/shieldos-apk
 
-## Build Command
+## Build & CI
 ```
-# No local Android SDK — build happens in GitHub Actions CI
-# Just commit + push; CI handles the rest
-cd /home/vm/Proyectos/shieldos-apk && git add -A && git commit -m 'feat: v1.6.0 - acknowledge threats, connected devices, no system UI overlap' && git push origin main
+./gradlew assembleRelease 2>&1 | tail -50
+gh run watch $(gh run list --repo vmar460-dev/shieldos-apk --limit 1 --json databaseId -q '.[0].databaseId') --repo vmar460-dev/shieldos-apk --exit-status
+gh run download <id> --repo vmar460-dev/shieldos-apk --name TemplarShield-apk --dir /home/vm/Downloads/shieldos-v10
+find /home/vm/Downloads/shieldos-v10 -name '*.apk' -type f -exec ls -lh {} \;
 ```
 
-## Git / CI
-- Branch: main
-- Remote: origin → https://github.com/vmar460-dev/shieldos-apk
-- After push: `gh run watch $(gh run list --repo vmar460-dev/shieldos-apk --limit 1 --json databaseId -q '.[0].databaseId') --repo vmar460-dev/shieldos-apk --exit-status`
-- Then download: `gh run download <id> --repo vmar460-dev/shieldos-apk --name TemplarShield-apk --dir /home/vm/Downloads/shieldos-v7`
-- Find APK: `find /home/vm/Downloads/shieldos-v7 -name '*.apk' -exec ls -lh {} \;`
+## Success criteria
+1. ./gradlew assembleRelease exits 0
+2. Git pushed to main, CI passes
+3. APK downloaded to /home/vm/Downloads/shieldos-v10
+4. APK size > 5MB
 
-## Success Criteria
-1. All files modified as described
-2. `git push` succeeds
-3. GitHub Actions build goes green
-4. APK downloaded to /home/vm/Downloads/shieldos-v7/
-5. APK file is > 4MB
+## Package: com.valente.shieldos | Min SDK 26, Target 35, Kotlin 1.9.22
+## UI: Material3 dark, navy #0A0E1A, gold #C9A84C
+## Room DB: v2 → must migrate to v3
 
-## Color Palette (MUST USE EXACTLY)
-- background: #0A0E1A
-- surface: #141824
-- accent_gold: #C9A84C
-- text_primary: #FFFFFF
-- text_secondary: #8E8E93
-- threat_critical: #FF3B30
+## Critical rules
+- Room DB migration v2 to v3: CREATE TABLE for new entities
+- No external chart libs — use Canvas API
+- isMinifyEnabled = false (do NOT change)
+- All new services need notification channels in ShieldOSApplication
+- Use try/catch around ALL Android API calls
+- NO ZXing — use URL input + file picker only
+- versionCode=9, versionName="2.0.0"
 
-## Current State (v1.5.0, versionCode=6)
-- ThreatEntity already has `isAcknowledged: Boolean = false` field
-- ThreatDao already has `getActiveThreats()` and `acknowledge(id)` queries
-- ThreatRepository already has `acknowledge(id)` and `acknowledgeAll()`
-- DashboardViewModel already has `acknowledgeById(id)` and `acknowledgeAll()`
-- ThreatAdapter already has `btnAcknowledge` button in XML and onClick handler
-- Database is version 1 (no migration needed since acknowledged column exists)
-- NetworkFragment is in `ui/apps/NetworkFragment.kt` (NOT `ui/network/`)
-- Nav graph references: `com.valente.shieldos.ui.apps.NetworkFragment`
-
-## Changes Required
-
-### 1. app/build.gradle.kts
-- Bump versionCode = 7, versionName = "1.6.0"
-- NO other changes
-
-### 2. MainActivity.kt - Fix system window insets
-Add `WindowCompat.setDecorFitsSystemWindows(window, true)` after `super.onCreate(savedInstanceState)`.
-Import: `androidx.core.view.WindowCompat`
-This prevents content drawing behind status bar or nav bar.
-
-### 3. ThreatEntity.kt - Add acknowledgedAt field
-Add `val acknowledgedAt: Long? = null` field to the data class.
-The `isAcknowledged` field already exists. Just add `acknowledgedAt`.
-
-### 4. ThreatDao.kt - Add acknowledgedAt update query
-Add a query that sets both isAcknowledged and acknowledgedAt:
+## DB Migration v2→v3 (DO THIS FIRST in ThreatDatabase.kt)
+Add MIGRATION_2_3:
 ```kotlin
-@Query("UPDATE threats SET isAcknowledged = 1, acknowledgedAt = :timestamp WHERE id = :id")
-suspend fun acknowledgeWithTimestamp(id: Long, timestamp: Long)
-
-@Query("SELECT * FROM threats WHERE isAcknowledged = 1 ORDER BY acknowledgedAt DESC")
-fun getAcknowledgedThreats(): Flow<List<ThreatEntity>>
-```
-
-### 5. ThreatDatabase.kt - Bump to version 2 with migration
-Change version from 1 to 2. Add migration:
-```kotlin
-val MIGRATION_1_2 = object : Migration(1, 2) {
+val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(database: SupportSQLiteDatabase) {
-        database.execSQL("ALTER TABLE threats ADD COLUMN acknowledgedAt INTEGER")
+        database.execSQL("CREATE TABLE IF NOT EXISTS `network_events` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `appPackage` TEXT NOT NULL, `appName` TEXT NOT NULL, `destIp` TEXT NOT NULL, `destPort` INTEGER NOT NULL, `protocol` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `flagged` INTEGER NOT NULL DEFAULT 0)")
+        database.execSQL("CREATE TABLE IF NOT EXISTS `access_logs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `appPackage` TEXT NOT NULL, `appName` TEXT NOT NULL, `opType` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `isBackground` INTEGER NOT NULL DEFAULT 0)")
+        database.execSQL("CREATE TABLE IF NOT EXISTS `risk_snapshots` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `riskScore` INTEGER NOT NULL, `activeThreats` INTEGER NOT NULL, `acknowledgedThreats` INTEGER NOT NULL)")
     }
 }
 ```
-Add `.addMigrations(MIGRATION_1_2)` to the Room builder.
-Remove `.fallbackToDestructiveMigration()` and replace with the migration.
+- Change version 2→3
+- Add new entities: NetworkEventEntity::class, AccessLogEntity::class, RiskSnapshotEntity::class
+- Add new DAO abstracts: networkEventDao(), accessLogDao(), riskSnapshotDao()
+- addMigrations(MIGRATION_1_2, MIGRATION_2_3)
 
-### 6. Threat.kt (model) - Add acknowledgedAt field
-Add `val acknowledgedAt: Long? = null` to the Threat data class.
-Update `toEntity()` to include `acknowledgedAt = acknowledgedAt`.
-Update `fromEntity()` to include `acknowledgedAt = e.acknowledgedAt`.
+## New files to create
 
-### 7. ThreatRepository.kt - Add acknowledgeThreat with timestamp
-Add method:
-```kotlin
-suspend fun acknowledgeThreat(id: Long) {
-    threatDao.acknowledgeWithTimestamp(id, System.currentTimeMillis())
+### db/NetworkEventEntity.kt
+@Entity("network_events"): id(autoGen), appPackage, appName, destIp, destPort(Int), protocol, timestamp, flagged(Boolean=false)
+
+### db/NetworkEventDao.kt
+insert, getRecent(limit=100):Flow, getFlagged():Flow, deleteOlderThan(ts), deleteAll, countRecentConnections(pkg,ip,since):Int
+
+### db/AccessLogEntity.kt
+@Entity("access_logs"): id(autoGen), appPackage, appName, opType(String), timestamp, isBackground(Boolean=false)
+
+### db/AccessLogDao.kt
+insert, getAll():Flow, getByType(opType):Flow, deleteOlderThan, deleteAll
+
+### db/RiskSnapshotEntity.kt
+@Entity("risk_snapshots"): id(autoGen), timestamp, riskScore(Int), activeThreats(Int), acknowledgedThreats(Int)
+
+### db/RiskSnapshotDao.kt
+insert, getLast30Days(since:Long):Flow, getRecent30():List, deleteOlderThan
+
+### detection/ThreatIntelligence.kt
+Object with KNOWN_BAD_IPS = setOf(50+ IPs: "185.220.101.1"-"185.220.101.48" Tor nodes,
+"185.220.100.240"-"185.220.100.244", "23.227.38.1","23.227.38.32","23.227.38.65","23.227.38.74" Cobalt Strike,
+"91.108.4.1"-"91.108.4.4", "149.154.160.1"-"149.154.160.3", "5.188.86.1","5.188.86.2","5.188.86.172","5.188.86.173",
+"195.123.240.1","195.123.240.168", "78.47.139.1","78.47.139.102","78.47.139.103",
+"209.126.123.1","209.126.123.153","164.68.99.1","164.68.99.3","164.68.99.4",
+"185.234.218.1","185.234.218.137","185.159.82.1","185.159.82.168","176.111.174.1","176.111.174.218",
+"185.161.208.1","185.161.208.2","194.165.16.1","194.165.16.76","91.219.236.1","91.219.236.218",
+"192.3.141.1","192.3.141.219")
+fun isSuspiciousIp(ip:String):Boolean = ip in KNOWN_BAD_IPS
+fun isSuspiciousHour(hour:Int):Boolean = hour in 0..4
+
+### detection/BehaviorBaseline.kt
+data class BehaviorData(avgDailyLaunches:Float, typicalHoursActive:Set<Int>, knownPermissions:Set<String>, lastUpdated:Long)
+object BehaviorBaseline {
+  isLearningMode(ctx): Boolean — if installDate < 7 days (store KEY_INSTALL_DATE in SharedPreferences "behavior_baseline")
+  getDaysRemaining(ctx): Int
+  loadBaseline(ctx, pkg): BehaviorData? from JSON in SharedPreferences
+  saveBaseline(ctx, pkg, data)
+  analyzeAnomaly(ctx, pkg, currentLaunches, currentHour, currentPermissions): List<String> anomalies
+  Anomaly conditions: launches > avg*10, hour not in typicalHours, new permissions not in known
 }
 
-val acknowledgedThreats: Flow<List<Threat>> = threatDao.getAcknowledgedThreats()
-    .map { list -> list.map { Threat.fromEntity(it) } }
-```
+### detection/ClipboardMonitor.kt
+Class(context). start(): register ClipboardManager.OnPrimaryClipChangedListener. stop(): unregister.
+getRecentClipboardAccessors(): List<String> — iterate installed packages, check AppOpsManager "android:read_clipboard" MODE_ALLOWED.
 
-### 8. DashboardViewModel.kt - Add history flow + fade animation acknowledgment
-Add:
+### service/LocalAIBotService.kt
+LifecycleService. companion: start(ctx)/stop(ctx). CHANNEL_AI_BOT="ai_bot_channel". NOTIFICATION_ID=2002.
+onCreate: createNotificationChannel, startForeground(2002, buildNotification()), start ClipboardMonitor, scheduleAnalysis with Handler.
+scheduleAnalysis: Handler.postDelayed(runnable, 30*60*1000L). runnable calls runHeuristicAnalysis() then reschedules.
+runHeuristicAnalysis: check clipboard accessors, set currentRiskLevel=LOW/MEDIUM/HIGH, updateNotification.
+buildNotification: title "🤖 Templar AI Bot — Watching", text "Risk Level: $currentRiskLevel", channel CHANNEL_AI_BOT, ongoing=true.
+
+### ShieldDeviceAdminReceiver.kt (package com.valente.shieldos)
+class ShieldDeviceAdminReceiver : DeviceAdminReceiver() { override onEnabled/onDisabled empty }
+
+### res/xml/device_admin.xml
+<?xml version="1.0" encoding="utf-8"?>
+<device-admin><uses-policies><force-lock /></uses-policies></device-admin>
+
+### ui/network/NetworkEventAdapter.kt
+ListAdapter<NetworkEventEntity, ViewHolder>. ViewHolder has tvNetEventApp, tvNetEventDest, tvNetEventFlagged(visible if flagged), btnNetEventBlock. onBlock callback.
+
+### ui/access/AccessLogAdapter.kt
+ListAdapter<AccessLogEntity, ViewHolder>. tvAccessAppName, tvAccessOpType, tvAccessTimestamp.
+
+### ui/access/AccessLogFragment.kt
+Fragment, layout fragment_access_log. RecyclerView rvAccessLog. viewModel: AccessLogViewModel. collect accessLogs, call viewModel.loadAccessLogs(requireContext()) in onViewCreated.
+
+### ui/access/AccessLogViewModel.kt
+ViewModel. accessLogs StateFlow from app.database.accessLogDao().getAll(). loadAccessLogs(ctx): IO coroutine queries AppOpsManager for CAMERA ("android:camera") and MIC ("android:record_audio") ops on all installed packages, insert AccessLogEntity for MODE_ALLOWED results.
+
+### ui/timeline/RiskChartView.kt
+Custom View. setData(List<RiskSnapshotEntity>). onDraw: green rect (0-30%), yellow rect (30-60%), red rect (60-100%) with alpha 0.2. Axis lines. Line path through snapshot points. Dots at each point. Text labels (0,30,60,100 on Y axis). Paint colors: gold #C9A84C for line/dots.
+
+### ui/timeline/TimelineFragment.kt
+Fragment, layout fragment_timeline. Collects riskSnapshotDao.getLast30Days(since=now-30days) → chartView.setData().
+
+### ui/signatures/SignatureImportActivity.kt
+AppCompatActivity, layout activity_signature_import. File picker (ACTION_OPEN_DOCUMENT). EditText etSignatureUrl + btnImportUrl. btnExport. Parses JSON array [{packageName,malwareName,family,severityLevel}] → signatureDao.insertAll(). Shows result in tvImportStatus. Export writes JSON to Downloads dir.
+
+## Layout files
+
+### res/layout/fragment_access_log.xml
+LinearLayout vertical bg=#0A0E1A pad=16dp. TextView "📷 Camera & Mic Access Log" #C9A84C 20sp bold. RecyclerView id=rvAccessLog.
+
+### res/layout/item_access_log.xml
+MaterialCardView bg=#141824 corner=12dp margin=4dp. Horizontal LL: vertical LL (tvAccessAppName white bold 14sp, tvAccessTimestamp gray 12sp) weight=1; TextView tvAccessOpType bg=#C9A84C text black 12sp bold padH=8dp padV=4dp.
+
+### res/layout/fragment_timeline.xml
+LinearLayout vertical bg=#0A0E1A pad=16dp. TextView "📈 Security Risk Timeline" #C9A84C 20sp bold. com.valente.shieldos.ui.timeline.RiskChartView id=riskChartView width=match_parent height=300dp bg=#141824. Legend row (green/yellow/red boxes with labels).
+
+### res/layout/item_network_event.xml
+MaterialCardView bg=#141824 corner=8dp margin=2dp. Horizontal LL: vertical LL (tvNetEventApp white 13sp bold, tvNetEventDest gray 12sp) weight=1; TextView tvNetEventFlagged red visibility=gone; Button btnNetEventBlock "Block".
+
+### res/layout/activity_signature_import.xml
+ScrollView bg=#0A0E1A. LinearLayout pad=16dp. Title "Import Threat Signatures" #C9A84C 22sp. Button btnPickFile "📂 Pick JSON File". Label + EditText etSignatureUrl. Button btnImportUrl "⬇ Import from URL". Button btnExport "📤 Export". TextView tvImportStatus green.
+
+## Existing file modifications
+
+### build.gradle.kts: versionCode=9, versionName="2.0.0"
+
+### SignatureDao.kt add: @Query("SELECT * FROM signatures") suspend fun getAllSignaturesOnce(): List<SignatureEntity>
+
+### ThreatDao.kt add: @Query("SELECT COUNT(*) FROM threats WHERE isAcknowledged = 1") suspend fun getAcknowledgedCount(): Int
+
+### ShieldOSApplication.kt: add CHANNEL_AI_BOT="ai_bot_channel", CHANNEL_ACCESS="access_channel" constants. Create both channels (IMPORTANCE_LOW) in createNotificationChannels().
+
+### ShieldService.kt: in onCreate() after startForeground(), add:
 ```kotlin
-val acknowledgedThreats: StateFlow<List<Threat>> = app.repository.acknowledgedThreats
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-fun acknowledgeThreat(id: Long) {
-    viewModelScope.launch { app.repository.acknowledgeThreat(id) }
+val prefs = getSharedPreferences("shield_prefs", Context.MODE_PRIVATE)
+if (prefs.getBoolean("ai_bot_enabled", true)) {
+    com.valente.shieldos.service.LocalAIBotService.start(this)
 }
+```
 
-fun restoreThreat(id: Long) {
-    viewModelScope.launch { app.repository.restoreThreat(id) }
+### ScanWorker.kt: in doWork() after getting threats:
+1. val criticalCount = threats.count{it.severity==ThreatSeverity.CRITICAL}; highCount...mediumCount...
+2. val riskScore = minOf(100, criticalCount*40 + highCount*20 + mediumCount*10)
+3. val acknowledged = try { app.database.threatDao().getAcknowledgedCount() } catch(e:Exception) { 0 }
+4. app.database.riskSnapshotDao().insert(RiskSnapshotEntity(riskScore=riskScore, activeThreats=threats.size, acknowledgedThreats=acknowledged))
+
+### DashboardFragment.kt:
+1. In onViewCreated: check BehaviorBaseline.isLearningMode(requireContext()), show/hide learning banner CardView (add to layout: id=cardLearningMode, yellow #FF9500 bg) with text "🧠 Learning Mode — ${days} days remaining"
+2. Add btnPanic (large red button in layout) with setOnLongClickListener { activatePanicMode(); true }
+3. activatePanicMode(): startService(NetworkMonitorService ACTION_START), try DevicePolicyManager.lockNow(), try SmsManager.getDefault().sendTextMessage(panicContact,...), show Snackbar("🚨 PANIC MODE ACTIVE")
+4. If nav action to timelineFragment is needed, add btnViewTimeline → findNavController().navigate(R.id.timelineFragment)
+
+### fragment_dashboard.xml: add CardView id=cardLearningMode (yellow, initially gone), Button id=btnPanic red large at bottom.
+
+### SettingsActivity.kt: add Switch switchAiBot (pref ai_bot_enabled, start/stop LocalAIBotService). EditText etPanicContact (pref panic_contact). Button btnDeviceAdmin (launch DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN for ShieldDeviceAdminReceiver). Button btnImportSignatures (startActivity SignatureImportActivity).
+
+### activity_settings.xml: add the new views with matching IDs.
+
+### NetworkFragment.kt (ui/apps/): add RecyclerView rvNetworkEvents with NetworkEventAdapter. Collect networkEventDao.getRecent(100).
+
+### fragment_network.xml: add RecyclerView id=rvNetworkEvents.
+
+### NetworkMonitorService.kt: in VPN packet-reading loop, after reading bytes into buffer:
+```kotlin
+// Best-effort IPv4 parsing
+if (buffer.position() >= 20 && (buffer.get(0).toInt() and 0xF0 shr 4) == 4) {
+    val destIpBytes = ByteArray(4) { buffer.get(16 + it) }
+    val destIp = destIpBytes.joinToString(".") { (it.toInt() and 0xFF).toString() }
+    val protocol = buffer.get(9).toInt() and 0xFF
+    val protoStr = if (protocol == 6) "TCP" else if (protocol == 17) "UDP" else "OTHER"
+    val destPort = if (buffer.position() >= 24 && (protocol == 6 || protocol == 17)) {
+        ((buffer.get(22).toInt() and 0xFF) shl 8) or (buffer.get(23).toInt() and 0xFF)
+    } else 0
+    val flagged = ThreatIntelligence.isSuspiciousIp(destIp) || 
+        ThreatIntelligence.isSuspiciousHour(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+    // Insert to DB in coroutine scope
+    CoroutineScope(Dispatchers.IO).launch {
+        try {
+            val app = applicationContext as ShieldOSApplication
+            app.database.networkEventDao().insert(NetworkEventEntity(
+                appPackage = "unknown", appName = "Unknown App",
+                destIp = destIp, destPort = destPort, protocol = protoStr,
+                flagged = flagged
+            ))
+        } catch(e:Exception) {}
+    }
 }
 ```
+NOTE: Don't break existing VPN functionality. Wrap packet parsing in try/catch.
 
-### 9. ThreatRepository.kt - Add restoreThreat
-```kotlin
-suspend fun restoreThreat(id: Long) {
-    threatDao.unacknowledge(id)
-}
-```
-
-### 10. ThreatDao.kt - Add unacknowledge query
-```kotlin
-@Query("UPDATE threats SET isAcknowledged = 0, acknowledgedAt = NULL WHERE id = :id")
-suspend fun unacknowledge(id: Long)
-```
-
-### 11. ThreatAdapter.kt - Add fade-out animation on Acknowledge
-When user taps Acknowledge, animate the card to alpha=0 over 300ms, THEN call the onAcknowledge callback. Use `ObjectAnimator` or `ViewPropertyAnimator`:
-```kotlin
-binding.btnAcknowledge.setOnClickListener {
-    binding.root.animate()
-        .alpha(0f)
-        .setDuration(300)
-        .withEndAction { onAcknowledge(threat) }
-        .start()
-}
-```
-This makes the card fade out before removal.
-
-### 12. DashboardFragment.kt - Add History button + badge update
-Add a "View History" button that navigates to ThreatHistoryFragment.
-Show count of acknowledged threats on the button.
-Use `findNavController().navigate(R.id.threatHistoryFragment)` to navigate.
-Update the acknowledge callback to use `viewModel.acknowledgeThreat(it.id)` with animation.
-
-### 13. fragment_dashboard.xml - Add History button
-Add a MaterialButton below the secondary actions row:
+### AndroidManifest.xml additions:
 ```xml
-<com.google.android.material.button.MaterialButton
-    android:id="@+id/btnViewHistory"
-    style="@style/Widget.Material3.Button.OutlinedButton"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:layout_marginTop="4dp"
-    android:text="View History (0 dismissed)"
-    android:textColor="@color/text_secondary"
-    app:cornerRadius="14dp"
-    app:strokeColor="@color/text_secondary"
-    app:strokeWidth="1dp" />
-```
-Keep all existing IDs. The button ID must be `btnViewHistory`.
+<uses-permission android:name="android.permission.SEND_SMS" />
+<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+<uses-permission android:name="android.permission.MANAGE_APP_OPS_STATS" tools:ignore="ProtectedPermissions" />
 
-### 14. NEW: ThreatHistoryFragment.kt
-Create at `app/src/main/java/com/valente/shieldos/ui/dashboard/ThreatHistoryFragment.kt`:
-- Shows list of acknowledged threats using `viewModel.acknowledgedThreats`
-- Each item has: title, app name, severity chip, timestamp "Dismissed: HH:mm dd/MM/yyyy", Restore button
-- Restore calls `viewModel.restoreThreat(threat.id)`
-- Uses ThreatHistoryAdapter
+<service android:name=".service.LocalAIBotService" android:exported="false"
+    android:foregroundServiceType="dataSync" android:stopWithTask="false" />
 
-### 15. NEW: ThreatHistoryAdapter.kt
-Create at `app/src/main/java/com/valente/shieldos/ui/dashboard/ThreatHistoryAdapter.kt`:
-- ListAdapter<Threat, ...>
-- Shows threat title, app name, severity
-- Shows timestamp formatted as "Dismissed: HH:mm dd/MM/yyyy"
-- Has "Restore" button that calls onRestore callback
+<activity android:name=".ui.signatures.SignatureImportActivity" android:exported="false" android:label="Import Signatures" />
 
-### 16. NEW: fragment_threat_history.xml
-Create at `app/src/main/res/layout/fragment_threat_history.xml`:
-- LinearLayout vertical
-- Toolbar with "Threat History" title
-- RecyclerView with id `rvHistory`
-- Empty state text: "No dismissed threats"
-
-### 17. NEW: item_threat_history.xml
-Create at `app/src/main/res/layout/item_threat_history.xml`:
-- MaterialCardView with navy background
-- Title, app name, severity chip, timestamp, Restore button (gold outlined)
-- Keep consistent with item_threat.xml style
-
-### 18. nav_graph.xml - Add history destination
-Add ThreatHistoryFragment as a destination and add action from dashboardFragment to it:
-```xml
-<fragment
-    android:id="@+id/threatHistoryFragment"
-    android:name="com.valente.shieldos.ui.dashboard.ThreatHistoryFragment"
-    android:label="Threat History"
-    tools:layout="@layout/fragment_threat_history" />
-```
-Add action in dashboardFragment:
-```xml
-<action
-    android:id="@+id/action_dashboard_to_history"
-    app:destination="@id/threatHistoryFragment" />
+<receiver android:name=".ShieldDeviceAdminReceiver"
+    android:permission="android.permission.BIND_DEVICE_ADMIN" android:exported="true">
+    <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin" />
+    <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent-filter>
+</receiver>
 ```
 
-### 19. NetworkFragment.kt (at ui/apps/NetworkFragment.kt) - Add Connected Devices section
-Rewrite to show connected devices info. Use ViewBinding with the updated `fragment_network.xml`.
-Show:
-- WiFi SSID (use WifiManager, requires ACCESS_WIFI_STATE permission)
-- Bluetooth paired devices (use BluetoothAdapter, requires BLUETOOTH_CONNECT on API 31+)
-- VPN status (use ConnectivityManager)
-- USB devices (use UsbManager)
+### nav_graph.xml: add accessLogFragment (com.valente.shieldos.ui.access.AccessLogFragment, layout fragment_access_log) and timelineFragment (com.valente.shieldos.ui.timeline.TimelineFragment, layout fragment_timeline). Add action from dashboardFragment to timelineFragment id=action_dashboard_to_timeline.
 
-Each item in a RecyclerView using ConnectedDevicesAdapter.
+### bottom_nav_menu.xml: add 4th item id=accessLogFragment icon=@drawable/ic_shield title="Access"
 
-### 20. NEW: ConnectedDevicesAdapter.kt
-Create at `app/src/main/java/com/valente/shieldos/ui/network/ConnectedDevicesAdapter.kt`:
-```kotlin
-data class ConnectedDevice(
-    val icon: Int,  // drawable resource
-    val name: String,
-    val description: String,
-    val status: String,  // "SAFE", "SUSPICIOUS", "UNKNOWN"
-    val isSuspicious: Boolean = false
-)
-```
-ListAdapter showing: icon, name, description, status badge (green/red/gray).
+### strings.xml: add ai_bot_title, panic_button="🚨 PANIC", panic_contact="Panic Contact", learning_mode_banner, device_admin_button, import_signatures, nav_access, access_log_title, timeline_title
 
-### 21. NEW: item_connected_device.xml
-Create at `app/src/main/res/layout/item_connected_device.xml`:
-- MaterialCardView
-- Icon (ImageView) on left
-- Name + description in middle
-- Status badge (TextView) on right: green for SAFE, red for SUSPICIOUS, gray for UNKNOWN
+## Implementation order
+1. build.gradle.kts version bump
+2. All new Entity/DAO files
+3. ThreatDatabase.kt v3 migration
+4. ThreatIntelligence.kt, BehaviorBaseline.kt, ClipboardMonitor.kt
+5. LocalAIBotService.kt, ShieldDeviceAdminReceiver.kt, res/xml/device_admin.xml
+6. All adapter/fragment/viewmodel files
+7. All layout XML files
+8. Modify ShieldOSApplication, ShieldService, ScanWorker, DashboardFragment, SettingsActivity, NetworkFragment, NetworkMonitorService
+9. AndroidManifest.xml, nav_graph.xml, bottom_nav_menu.xml, strings.xml
+10. ./gradlew assembleRelease → fix all errors iteratively
+11. git add -A && git commit -m "feat: v2.0.0 - 9 major security features" && git push origin main
+12. gh run watch ... --exit-status
+13. Download APK, find with `find`, verify > 5MB
 
-### 22. fragment_network.xml - Rewrite with Connected section
-Rewrite with:
-- Header "Network Monitor"
-- Section "Connected Devices" with RecyclerView `rvConnectedDevices`
-- Refresh button `btnRefresh`
-- Original network info below in a ScrollView
-
-### 23. AndroidManifest.xml - Add WiFi and Bluetooth permissions
-Add:
-```xml
-<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-<uses-permission android:name="android.permission.USB_PERMISSION" />
-```
-
-### 24. strings.xml - Add new strings
-Add:
-```xml
-<string name="nav_history">History</string>
-<string name="view_history">View History</string>
-<string name="threat_history_title">Threat History</string>
-<string name="no_history">No dismissed threats</string>
-<string name="restore">Restore</string>
-<string name="connected_devices">Connected Devices</string>
-<string name="refresh">Refresh</string>
-<string name="status_safe">SAFE</string>
-<string name="status_suspicious">SUSPICIOUS</string>
-<string name="status_unknown">UNKNOWN</string>
-```
-
-## CRITICAL Rules
-1. Database MUST migrate from v1 to v2 (add acknowledgedAt column) — do NOT use fallbackToDestructiveMigration
-2. `WindowCompat.setDecorFitsSystemWindows(window, true)` in MainActivity before setContentView
-3. NO edge-to-edge mode
-4. ThreatHistoryFragment uses shared DashboardViewModel (via `activityViewModels()` or `by viewModels()`)  
-5. NetworkFragment is at `ui/apps/NetworkFragment.kt` — do NOT create new package `ui/network/`
-6. ConnectedDevicesAdapter should be in `ui/apps/` package or `ui/network/` — either works, just be consistent with the import in NetworkFragment
-7. All new Kotlin must compile — use `try/catch` around all Android API calls that may fail
-8. Bluetooth: on API 31+ use `BLUETOOTH_CONNECT` permission; always try/catch SecurityException
-9. The fade animation in ThreatAdapter: animate THEN remove (don't remove immediately)
-10. Keep ALL existing view IDs in layouts — ViewBinding depends on them
-
-## Existing File Locations (verify before creating)
-- `app/src/main/java/com/valente/shieldos/ui/apps/NetworkFragment.kt` (EXISTS)
-- `app/src/main/java/com/valente/shieldos/ui/dashboard/ThreatAdapter.kt` (EXISTS)
-- `app/src/main/java/com/valente/shieldos/ui/dashboard/DashboardFragment.kt` (EXISTS)
-- `app/src/main/java/com/valente/shieldos/db/ThreatEntity.kt` (EXISTS)
-- `app/src/main/java/com/valente/shieldos/db/ThreatDao.kt` (EXISTS)
-
-## After All Changes
-1. `git add -A`
-2. `git commit -m "feat: v1.6.0 - acknowledge threats, connected devices, no system UI overlap"`
-3. `git push origin main`
-4. `gh run watch $(gh run list --repo vmar460-dev/shieldos-apk --limit 1 --json databaseId -q '.[0].databaseId') --repo vmar460-dev/shieldos-apk --exit-status`
-5. `gh run download <RUN_ID> --repo vmar460-dev/shieldos-apk --name TemplarShield-apk --dir /home/vm/Downloads/shieldos-v7`
-6. `find /home/vm/Downloads/shieldos-v7 -name '*.apk' -exec ls -lh {} \;`
-7. Report APK path and size
-
-## Common Pitfalls to Avoid
-- `gh run download` creates nested dir: use `find` to get real APK path
-- Room migration: add `.addMigrations(MIGRATION_1_2)` BEFORE `.build()`
-- If Bluetooth API throws SecurityException, catch it and show "Permission required"
-- WifiManager.getConnectionInfo() deprecated on API 31+ — use NetworkCallback or just try/catch
-- Do NOT use `activityViewModels()` for ThreatHistoryFragment if DashboardViewModel is not an activity-scoped VM — use regular `by viewModels()` instead
-- DashboardViewModel extends AndroidViewModel — it needs Application, not Fragment
-- `findNavController()` in Fragment requires the fragment to be attached to NavHost
+## Pitfalls
+- gh run download nests: use find to get real APK path
+- Room: ALL new entities in @Database entities list
+- AppOpsManager: try/catch every call
+- Keep isMinifyEnabled = false
+- Fragment IDs in bottom_nav_menu must match nav_graph IDs exactly
+- DashboardFragment layout needs btnPanic and cardLearningMode IDs added to XML
+- SettingsActivity layout needs new view IDs

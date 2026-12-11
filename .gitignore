@@ -14,3 +14,4 @@ release.jks
 
 # Gradle wrapper JAR (not committed; CI uses gradle/actions/setup-gradle@v3)
 gradle/wrapper/gradle-wrapper.jar
+app/build/

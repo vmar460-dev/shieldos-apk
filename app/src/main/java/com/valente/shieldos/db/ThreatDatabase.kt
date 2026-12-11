@@ -12,19 +12,36 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Database(
-    entities = [ThreatEntity::class, SignatureEntity::class],
-    version = 2,
+    entities = [
+        ThreatEntity::class,
+        SignatureEntity::class,
+        NetworkEventEntity::class,
+        AccessLogEntity::class,
+        RiskSnapshotEntity::class
+    ],
+    version = 3,
     exportSchema = true
 )
 abstract class ThreatDatabase : RoomDatabase() {
 
     abstract fun threatDao(): ThreatDao
     abstract fun signatureDao(): SignatureDao
+    abstract fun networkEventDao(): NetworkEventDao
+    abstract fun accessLogDao(): AccessLogDao
+    abstract fun riskSnapshotDao(): RiskSnapshotDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("ALTER TABLE threats ADD COLUMN acknowledgedAt INTEGER")
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS `network_events` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `appPackage` TEXT NOT NULL, `appName` TEXT NOT NULL, `destIp` TEXT NOT NULL, `destPort` INTEGER NOT NULL, `protocol` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `flagged` INTEGER NOT NULL DEFAULT 0)")
+                database.execSQL("CREATE TABLE IF NOT EXISTS `access_logs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `appPackage` TEXT NOT NULL, `appName` TEXT NOT NULL, `opType` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `isBackground` INTEGER NOT NULL DEFAULT 0)")
+                database.execSQL("CREATE TABLE IF NOT EXISTS `risk_snapshots` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `riskScore` INTEGER NOT NULL, `activeThreats` INTEGER NOT NULL, `acknowledgedThreats` INTEGER NOT NULL)")
             }
         }
 
@@ -49,7 +66,7 @@ abstract class ThreatDatabase : RoomDatabase() {
                             }
                         }
                     })
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                 INSTANCE = instance
                 // Pre-populate immediately if first time

@@ -12,6 +12,29 @@
         android:orientation="vertical"
         android:padding="16dp">
 
+        <!-- Learning mode banner -->
+        <androidx.cardview.widget.CardView
+            android:id="@+id/cardLearningMode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:visibility="gone"
+            app:cardBackgroundColor="#FF9500"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp">
+
+            <TextView
+                android:id="@+id/tvLearningMode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="8dp"
+                android:text="@string/learning_mode_banner"
+                android:textColor="#0A0E1A"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </androidx.cardview.widget.CardView>
+
         <!-- Status card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
@@ -119,18 +142,37 @@
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
-        <!-- Acknowledged history -->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnViewHistory"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+        <!-- Acknowledged history + risk timeline -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="View History (0 dismissed)"
-            android:textColor="@color/text_secondary"
-            app:cornerRadius="14dp"
-            app:strokeColor="@color/text_secondary"
-            app:strokeWidth="1dp" />
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnViewHistory"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:maxLines="1"
+                android:text="View History (0 dismissed)"
+                android:textColor="@color/text_secondary"
+                app:cornerRadius="14dp"
+                app:strokeColor="@color/text_secondary"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnViewTimeline"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="📈 Timeline"
+                android:textColor="@color/text_secondary"
+                app:cornerRadius="14dp"
+                app:strokeColor="@color/text_secondary"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
 
         <!-- Scan progress -->
         <ProgressBar
@@ -192,6 +234,19 @@
             android:clipToPadding="false"
             android:paddingBottom="8dp"
             android:visibility="gone" />
+
+        <!-- Panic button (long-press) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnPanic"
+            android:layout_width="match_parent"
+            android:layout_height="60dp"
+            android:layout_marginTop="8dp"
+            android:text="@string/panic_button"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            app:backgroundTint="#FF3B30"
+            app:cornerRadius="14dp" />
 
     </LinearLayout>
 

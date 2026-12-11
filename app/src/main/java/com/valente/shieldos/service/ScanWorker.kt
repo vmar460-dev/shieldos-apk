@@ -11,6 +11,8 @@ import com.valente.shieldos.R
 import com.valente.shieldos.ShieldOSApplication
 import com.valente.shieldos.core.ModeManager
 import com.valente.shieldos.detection.ThreatScanner
+import com.valente.shieldos.db.RiskSnapshotEntity
+import com.valente.shieldos.model.Threat
 import com.valente.shieldos.model.ThreatSeverity
 import com.valente.shieldos.repository.ThreatRepository
 import java.util.concurrent.TimeUnit
@@ -30,6 +32,8 @@ class ScanWorker(
 
             val criticalCount = threats.count { it.severity == ThreatSeverity.CRITICAL }
             val highCount = threats.count { it.severity == ThreatSeverity.HIGH }
+
+            recordRiskSnapshot(app, threats)
 
             if (criticalCount > 0 || highCount > 0) {
                 sendThreatNotification(criticalCount, highCount)
@@ -74,6 +78,31 @@ class ScanWorker(
 
     companion object {
         private const val WORK_NAME = "shield_periodic_scan"
+        private const val SNAPSHOT_RETENTION_MS = 90L * 24 * 60 * 60 * 1000
+
+        /** Stores a risk-score data point for the timeline chart. Never throws. */
+        suspend fun recordRiskSnapshot(app: ShieldOSApplication, threats: List<Threat>) {
+            try {
+                val criticalCount = threats.count { it.severity == ThreatSeverity.CRITICAL }
+                val highCount = threats.count { it.severity == ThreatSeverity.HIGH }
+                val mediumCount = threats.count { it.severity == ThreatSeverity.MEDIUM }
+                val riskScore = minOf(100, criticalCount * 40 + highCount * 20 + mediumCount * 10)
+                val acknowledged = try {
+                    app.database.threatDao().getAcknowledgedCount()
+                } catch (e: Exception) {
+                    0
+                }
+                val dao = app.database.riskSnapshotDao()
+                dao.insert(
+                    RiskSnapshotEntity(
+                        riskScore = riskScore,
+                        activeThreats = threats.size,
+                        acknowledgedThreats = acknowledged
+                    )
+                )
+                dao.deleteOlderThan(System.currentTimeMillis() - SNAPSHOT_RETENTION_MS)
+            } catch (e: Exception) { /* timeline is best-effort */ }
+        }
 
         fun schedule(context: Context) {
             val modeManager = ModeManager(context)

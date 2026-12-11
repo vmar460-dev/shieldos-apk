@@ -43,7 +43,10 @@ class MainActivity : AppCompatActivity() {
 
         val bottomNav: BottomNavigationView = binding.bottomNavigation
         val appBarConfiguration = AppBarConfiguration(
-            setOf(R.id.dashboardFragment, R.id.appListFragment, R.id.networkFragment)
+            setOf(
+                R.id.dashboardFragment, R.id.appListFragment,
+                R.id.networkFragment, R.id.accessLogFragment
+            )
         )
         setupActionBarWithNavController(navController, appBarConfiguration)
         bottomNav.setupWithNavController(navController)

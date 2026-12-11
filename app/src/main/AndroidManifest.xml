@@ -34,6 +34,12 @@
     <uses-permission android:name="android.permission.BIND_DEVICE_ADMIN"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- v2.0: panic SMS, signature export (legacy storage), app-ops inspection -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.MANAGE_APP_OPS_STATS" tools:ignore="ProtectedPermissions" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <!-- Wake lock for background service -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -81,6 +87,18 @@
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />
+
+        <!-- Local AI bot -->
+        <service android:name=".service.LocalAIBotService" android:exported="false"
+            android:foregroundServiceType="dataSync" android:stopWithTask="false" />
+
+        <activity android:name=".ui.signatures.SignatureImportActivity" android:exported="false" android:label="Import Signatures" />
+
+        <receiver android:name=".ShieldDeviceAdminReceiver"
+            android:permission="android.permission.BIND_DEVICE_ADMIN" android:exported="true">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin" />
+            <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent-filter>
+        </receiver>
 
         <!-- VPN Service -->
         <service

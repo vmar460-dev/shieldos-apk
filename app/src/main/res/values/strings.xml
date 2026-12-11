@@ -27,4 +27,13 @@
     <string name="status_safe">SAFE</string>
     <string name="status_suspicious">SUSPICIOUS</string>
     <string name="status_unknown">UNKNOWN</string>
+    <string name="ai_bot_title">Templar AI Bot</string>
+    <string name="panic_button">🚨 PANIC</string>
+    <string name="panic_contact">Panic Contact</string>
+    <string name="learning_mode_banner">🧠 Learning Mode — %1$d days remaining</string>
+    <string name="device_admin_button">Enable Device Admin (panic lock)</string>
+    <string name="import_signatures">Import Signatures</string>
+    <string name="nav_access">Access</string>
+    <string name="access_log_title">📷 Camera &amp; Mic Access Log</string>
+    <string name="timeline_title">📈 Security Risk Timeline</string>
 </resources>

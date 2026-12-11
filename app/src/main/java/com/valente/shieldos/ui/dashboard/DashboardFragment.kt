@@ -1,6 +1,20 @@
 package com.valente.shieldos.ui.dashboard
 
+import android.Manifest
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.net.VpnService
+import android.os.Build
+import android.telephony.SmsManager
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.valente.shieldos.ShieldDeviceAdminReceiver
+import com.valente.shieldos.detection.BehaviorBaseline
+import com.valente.shieldos.network.NetworkMonitorService
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -26,6 +40,18 @@ class DashboardFragment : Fragment() {
     private val viewModel: DashboardViewModel by viewModels()
     private lateinit var threatAdapter: ThreatAdapter
 
+    // Asked for only when panic mode needs to text the panic contact
+    private val smsPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (_binding == null) return@registerForActivityResult
+            val sent = granted && sendPanicSms()
+            Snackbar.make(
+                binding.root,
+                if (sent) "🚨 Panic SMS sent" else "Panic SMS not sent — SMS permission is required",
+                Snackbar.LENGTH_LONG
+            ).show()
+        }
+
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
     ): View {
@@ -47,6 +73,19 @@ class DashboardFragment : Fragment() {
             AppMode.GRAPHENE_OS -> "Hardened Guard"
         }
         binding.tvNoThreats.text = "✓ Your device is clean\nNo active threats detected"
+
+        // Behaviour-baseline learning banner
+        try {
+            if (BehaviorBaseline.isLearningMode(requireContext())) {
+                val days = BehaviorBaseline.getDaysRemaining(requireContext())
+                binding.tvLearningMode.text = getString(R.string.learning_mode_banner, days)
+                binding.cardLearningMode.visibility = View.VISIBLE
+            } else {
+                binding.cardLearningMode.visibility = View.GONE
+            }
+        } catch (e: Exception) {
+            binding.cardLearningMode.visibility = View.GONE
+        }
     }
 
     private fun setupRecyclerView() {
@@ -70,6 +109,24 @@ class DashboardFragment : Fragment() {
         binding.btnClearHistory.setOnClickListener {
             viewModel.clearAcknowledged()
         }
+        binding.btnViewTimeline.setOnClickListener {
+            try {
+                val nav = findNavController()
+                if (nav.currentDestination?.id == R.id.dashboardFragment) {
+                    nav.navigate(R.id.timelineFragment)
+                }
+            } catch (e: Exception) {
+                // Not attached to a NavHost / already navigating — ignore
+            }
+        }
+        // Long-press so it can't be triggered by an accidental tap
+        binding.btnPanic.setOnClickListener {
+            Snackbar.make(binding.root, "Press and hold to activate panic mode", Snackbar.LENGTH_SHORT).show()
+        }
+        binding.btnPanic.setOnLongClickListener {
+            activatePanicMode()
+            true
+        }
         binding.btnViewHistory.setOnClickListener {
             try {
                 val nav = findNavController()
@@ -80,6 +137,98 @@ class DashboardFragment : Fragment() {
                 // Not attached to a NavHost / already navigating — ignore
             }
         }
+    }
+
+    /**
+     * Panic mode: start the network monitor, text the panic contact, lock the device.
+     * Every step is independent and best-effort.
+     */
+    private fun activatePanicMode() {
+        val ctx = context ?: return
+        val notes = mutableListOf<String>()
+
+        // 1. Network monitor (only if the user already granted VPN consent)
+        try {
+            if (VpnService.prepare(ctx) == null) {
+                ctx.startService(
+                    Intent(ctx, NetworkMonitorService::class.java).apply {
+                        action = NetworkMonitorService.ACTION_START
+                    }
+                )
+                notes += "network monitor on"
+            } else {
+                notes += "network monitor needs VPN consent (Settings)"
+            }
+        } catch (e: Exception) {
+            notes += "network monitor unavailable"
+        }
+
+        // 2. SMS to the panic contact
+        val contact = panicContact()
+        when {
+            contact.isEmpty() -> notes += "no panic contact set"
+            !hasSmsPermission() -> {
+                try {
+                    smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                } catch (e: Exception) {
+                    notes += "SMS permission missing"
+                }
+            }
+            sendPanicSms() -> notes += "SMS sent"
+            else -> notes += "SMS failed"
+        }
+
+        Snackbar.make(
+            binding.root,
+            "🚨 PANIC MODE ACTIVE" + if (notes.isEmpty()) "" else " — " + notes.joinToString(", "),
+            Snackbar.LENGTH_LONG
+        ).show()
+
+        // 3. Lock the screen (requires device admin, enabled from Settings)
+        try {
+            val dpm = ctx.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+            if (dpm.isAdminActive(ComponentName(ctx, ShieldDeviceAdminReceiver::class.java))) {
+                dpm.lockNow()
+            }
+        } catch (e: Exception) {
+            // Not a device admin — nothing to lock
+        }
+    }
+
+    private fun panicContact(): String = try {
+        requireContext().getSharedPreferences("shield_prefs", Context.MODE_PRIVATE)
+            .getString("panic_contact", "")?.trim().orEmpty()
+    } catch (e: Exception) {
+        ""
+    }
+
+    private fun hasSmsPermission(): Boolean = try {
+        ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.SEND_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+    } catch (e: Exception) {
+        false
+    }
+
+    @Suppress("DEPRECATION")
+    private fun sendPanicSms(): Boolean = try {
+        val contact = panicContact()
+        if (contact.isEmpty()) {
+            false
+        } else {
+            val sms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                requireContext().getSystemService(SmsManager::class.java)
+            } else {
+                SmsManager.getDefault()
+            }
+            sms.sendTextMessage(
+                contact, null,
+                "PANIC ALERT: Templar Shield panic mode was activated on this device.",
+                null, null
+            )
+            true
+        }
+    } catch (e: Exception) {
+        false
     }
 
     private fun observeViewModel() {

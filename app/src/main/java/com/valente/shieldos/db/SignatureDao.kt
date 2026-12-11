@@ -9,6 +9,9 @@ interface SignatureDao {
     @Query("SELECT * FROM signatures")
     fun getAllSignatures(): Flow<List<SignatureEntity>>
 
+    @Query("SELECT * FROM signatures")
+    suspend fun getAllSignaturesOnce(): List<SignatureEntity>
+
     @Query("SELECT COUNT(*) FROM signatures")
     suspend fun getCount(): Int
 

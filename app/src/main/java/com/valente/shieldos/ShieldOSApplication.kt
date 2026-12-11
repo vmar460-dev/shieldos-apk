@@ -50,7 +50,30 @@ class ShieldOSApplication : Application() {
                 description = "Scheduled scan results"
             }
 
-            manager.createNotificationChannels(listOf(serviceChannel, alertChannel, scanChannel))
+            // Local AI bot (persistent, silent)
+            val aiBotChannel = NotificationChannel(
+                CHANNEL_AI_BOT,
+                "Templar AI Bot",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "On-device behaviour analysis"
+                setShowBadge(false)
+            }
+
+            // Camera / microphone access notices
+            val accessChannel = NotificationChannel(
+                CHANNEL_ACCESS,
+                "Camera & Mic Access",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Camera and microphone access monitoring"
+            }
+
+            try {
+                manager.createNotificationChannels(
+                    listOf(serviceChannel, alertChannel, scanChannel, aiBotChannel, accessChannel)
+                )
+            } catch (e: Exception) { /* channels are recreated on next launch */ }
         }
     }
 
@@ -58,5 +81,7 @@ class ShieldOSApplication : Application() {
         const val CHANNEL_SERVICE = "shield_service"
         const val CHANNEL_THREATS = "shield_threats"
         const val CHANNEL_SCAN = "shield_scan"
+        const val CHANNEL_AI_BOT = "ai_bot_channel"
+        const val CHANNEL_ACCESS = "access_channel"
     }
 }

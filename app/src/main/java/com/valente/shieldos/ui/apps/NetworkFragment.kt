@@ -20,7 +20,15 @@ import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.valente.shieldos.R
 import com.valente.shieldos.databinding.FragmentNetworkBinding
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.snackbar.Snackbar
+import com.valente.shieldos.ShieldOSApplication
+import com.valente.shieldos.detection.ThreatIntelligence
 import com.valente.shieldos.network.VpnMonitor
+import com.valente.shieldos.ui.network.NetworkEventAdapter
+import kotlinx.coroutines.launch
 
 /**
  * Network tab: connected devices (WiFi, Bluetooth, VPN, USB) plus VPN-monitor statistics.
@@ -31,6 +39,15 @@ class NetworkFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val devicesAdapter = ConnectedDevicesAdapter()
+
+    private val networkEventAdapter = NetworkEventAdapter { event ->
+        try {
+            ThreatIntelligence.blockIp(requireContext(), event.destIp)
+            _binding?.let {
+                Snackbar.make(it.root, "Blocked ${event.destIp} while the monitor is on", Snackbar.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) { /* fragment detached */ }
+    }
 
     private val bluetoothPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -50,6 +67,27 @@ class NetworkFragment : Fragment() {
         binding.rvConnectedDevices.apply {
             layoutManager = LinearLayoutManager(requireContext())
             adapter = devicesAdapter
+        }
+        try {
+            ThreatIntelligence.loadBlockedIps(requireContext())
+        } catch (e: Exception) { /* ignore */ }
+        binding.rvNetworkEvents.apply {
+            layoutManager = LinearLayoutManager(requireContext())
+            adapter = networkEventAdapter
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                try {
+                    val app = requireContext().applicationContext as ShieldOSApplication
+                    app.database.networkEventDao().getRecent(100).collect { events ->
+                        networkEventAdapter.submitList(events)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // DB unavailable — list stays empty
+                }
+            }
         }
         binding.btnRefresh.setOnClickListener {
             // Only prompt for Bluetooth access on an explicit user action
@@ -283,6 +321,7 @@ class NetworkFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        binding.rvNetworkEvents.adapter = null
         super.onDestroyView()
         _binding = null
     }
