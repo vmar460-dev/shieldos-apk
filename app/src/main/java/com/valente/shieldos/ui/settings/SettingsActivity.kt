@@ -27,6 +27,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var modeManager: ModeManager
+    private var isLoadingSettings = false  // prevents listener loop during loadCurrentSettings()
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -71,6 +72,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun loadCurrentSettings() {
+        isLoadingSettings = true
         val mode = modeManager.getCurrentMode()
         binding.tvCurrentMode.text = "Mode: ${mode.displayName}"
         binding.switchGrapheneMode.isChecked = mode == AppMode.GRAPHENE_OS
@@ -83,6 +85,7 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.switchAiBot.isChecked = prefs.getBoolean("ai_bot_enabled", true)
         binding.etPanicContact.setText(prefs.getString("panic_contact", ""))
+        isLoadingSettings = false
     }
 
     private fun setupListeners() {
@@ -108,6 +111,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         binding.switchVpnMonitor.setOnCheckedChangeListener { _, isChecked ->
+            if (isLoadingSettings) return@setOnCheckedChangeListener
             if (isChecked) {
                 // Explain what's about to happen before the system dialog
                 androidx.appcompat.app.AlertDialog.Builder(this)
