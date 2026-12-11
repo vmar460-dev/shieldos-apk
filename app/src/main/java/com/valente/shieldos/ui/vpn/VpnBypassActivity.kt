@@ -8,6 +8,7 @@ import android.net.VpnService
 import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.valente.shieldos.databinding.ActivityVpnBypassBinding
@@ -35,16 +36,60 @@ class VpnBypassActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
-        adapter = AppBypassAdapter { item, _ ->
+        adapter = AppBypassAdapter { _, _ ->
             saveBypassList()
+            updateBypassBadge()
         }
         binding.rvApps.layoutManager = LinearLayoutManager(this)
         binding.rvApps.adapter = adapter
 
         lifecycleScope.launch {
             val items = withContext(Dispatchers.IO) { loadApps() }
-            adapter.submitList(items)
+            adapter.setFullList(items)
+            updateBypassBadge()
         }
+
+        setupSearchAndFilters()
+    }
+
+    private fun setupSearchAndFilters() {
+        // Search bar
+        binding.etSearch.doAfterTextChanged { text ->
+            adapter.filter(text?.toString() ?: "")
+        }
+
+        // Category buttons
+        binding.btnCatAll.setOnClickListener { adapter.filterByCategory(AppCategory.ALL) }
+        binding.btnCatBrowsers.setOnClickListener { adapter.filterByCategory(AppCategory.BROWSERS) }
+        binding.btnCatBanking.setOnClickListener { adapter.filterByCategory(AppCategory.BANKING) }
+        binding.btnCatSocial.setOnClickListener { adapter.filterByCategory(AppCategory.SOCIAL) }
+        binding.btnCatStreaming.setOnClickListener { adapter.filterByCategory(AppCategory.STREAMING) }
+        binding.btnCatOther.setOnClickListener { adapter.filterByCategory(AppCategory.OTHER) }
+
+        // Quick select
+        binding.btnBypassBrowsers.setOnClickListener {
+            adapter.bypassCategory(AppCategory.BROWSERS, true)
+            saveBypassList()
+            updateBypassBadge()
+            Toast.makeText(this, "All browser apps set to bypass", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnBypassBanking.setOnClickListener {
+            adapter.bypassCategory(AppCategory.BANKING, true)
+            saveBypassList()
+            updateBypassBadge()
+            Toast.makeText(this, "All banking apps set to bypass", Toast.LENGTH_SHORT).show()
+        }
+
+        // Sort toggle
+        binding.btnSortToggle.setOnClickListener {
+            val label = adapter.toggleSort()
+            binding.btnSortToggle.text = label
+        }
+    }
+
+    private fun updateBypassBadge() {
+        val count = adapter.bypassCount()
+        binding.tvBypassCount.text = "$count bypassed"
     }
 
     private fun loadApps(): List<AppBypassItem> {

@@ -193,7 +193,7 @@ object WarpManager {
 
             val peerBuilder = Peer.Builder()
                 .parsePublicKey(peerPubKey)
-                .parseEndpoint("162.159.192.1:2408")
+                .parseEndpoint(getSelectedEndpoint(context))
                 .parseAllowedIPs("0.0.0.0/0, ::/0")
                 .parsePersistentKeepalive("25")
 
@@ -296,6 +296,19 @@ object WarpManager {
             val req = Request.Builder().url("https://api.ipify.org").build()
             client.newCall(req).execute().body?.string()?.trim() ?: "Unknown"
         } catch (e: Exception) { "Unknown" }
+    }
+
+    /** Returns the endpoint (host:port) for the user-selected WARP server. */
+    fun getSelectedEndpoint(context: Context): String {
+        val serverName = context.getSharedPreferences("shield_prefs", Context.MODE_PRIVATE)
+            .getString("warp_server", "Auto") ?: "Auto"
+        return when (serverName) {
+            "US East" -> "162.159.192.1:2408"
+            "US West" -> "162.159.193.1:2408"
+            "Europe"  -> "162.159.195.1:2408"
+            "Asia"    -> "162.159.194.1:2408"
+            else      -> "engage.cloudflareclient.com:2408"  // Auto
+        }
     }
 
     /** Legacy: sets prefs flags only (no actual tunnel). Kept for compat. */

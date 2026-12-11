@@ -4,8 +4,10 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import androidx.appcompat.app.AppCompatDelegate
 import com.valente.shieldos.db.ThreatDatabase
 import com.valente.shieldos.repository.ThreatRepository
+import com.valente.shieldos.service.LogCleanupWorker
 
 class ShieldOSApplication : Application() {
 
@@ -14,7 +16,25 @@ class ShieldOSApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        applyTheme()
         createNotificationChannels()
+        // Schedule daily log cleanup (no-logs enforcement)
+        try {
+            LogCleanupWorker.schedule(this)
+        } catch (e: Exception) {
+            // WorkManager not ready on first cold start — retried on next boot
+        }
+    }
+
+    private fun applyTheme() {
+        val prefs = getSharedPreferences("shield_prefs", MODE_PRIVATE)
+        val theme = prefs.getString("app_theme", "dark") ?: "dark"
+        val mode = when (theme) {
+            "light" -> AppCompatDelegate.MODE_NIGHT_NO
+            "system" -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            else -> AppCompatDelegate.MODE_NIGHT_YES  // "dark" is default
+        }
+        AppCompatDelegate.setDefaultNightMode(mode)
     }
 
     private fun createNotificationChannels() {

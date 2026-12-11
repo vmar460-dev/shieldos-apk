@@ -25,4 +25,7 @@ interface NetworkEventDao {
 
     @Query("SELECT COUNT(*) FROM network_events WHERE appPackage = :pkg AND destIp = :ip AND timestamp >= :since")
     suspend fun countRecentConnections(pkg: String, ip: String, since: Long): Int
+
+    @Query("SELECT * FROM network_events ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun getRecentSync(limit: Int): List<NetworkEventEntity>
 }

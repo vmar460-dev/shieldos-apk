@@ -1,5 +1,6 @@
 package com.valente.shieldos
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.Menu
@@ -17,6 +18,7 @@ import com.valente.shieldos.databinding.ActivityMainBinding
 import com.valente.shieldos.service.ShieldService
 import com.valente.shieldos.ui.settings.SettingsActivity
 import com.valente.shieldos.ui.setup.ModeSetupActivity
+import com.valente.shieldos.ui.setup.OnboardingActivity
 
 class MainActivity : AppCompatActivity() {
 
@@ -28,7 +30,16 @@ class MainActivity : AppCompatActivity() {
         // Keep content inside the system bars (no edge-to-edge)
         WindowCompat.setDecorFitsSystemWindows(window, true)
 
-        // Show setup if mode not yet chosen
+        val prefs = getSharedPreferences("shield_prefs", Context.MODE_PRIVATE)
+
+        // Show onboarding if not completed yet (first install)
+        if (!prefs.getBoolean("onboarding_complete", false)) {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+            finish()
+            return
+        }
+
+        // Show setup if mode not yet chosen (should not happen post-onboarding, but safety net)
         val modeManager = ModeManager(this)
         if (!modeManager.isModeSelected()) {
             startActivity(Intent(this, ModeSetupActivity::class.java))

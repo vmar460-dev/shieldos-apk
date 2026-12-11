@@ -57,4 +57,8 @@ class ThreatRepository(
     }
 
     suspend fun getSignatureCount(): Int = signatureDao.getCount()
+
+    /** One-shot (non-flow) query of all threats for report generation. */
+    suspend fun getAllThreatsOnce(): List<Threat> =
+        threatDao.getAllThreatsOnce().map { Threat.fromEntity(it) }
 }

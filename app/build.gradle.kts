@@ -12,8 +12,8 @@ android {
         applicationId = "com.valente.shieldos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "4.2.0"
+        versionCode = 27
+        versionName = "5.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -104,6 +104,9 @@ dependencies {
 
     // WireGuard tunnel (Cloudflare WARP)
     implementation("com.wireguard.android:tunnel:1.0.20230706")
+
+    // ViewPager2 (onboarding flow)
+    implementation("androidx.viewpager2:viewpager2:1.0.0")
 
     // Test
     testImplementation("junit:junit:4.13.2")

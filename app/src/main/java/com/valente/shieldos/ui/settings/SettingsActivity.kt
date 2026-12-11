@@ -13,6 +13,7 @@ import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
@@ -24,6 +25,7 @@ import com.valente.shieldos.network.NetworkMonitorService
 import com.valente.shieldos.network.QuantumCrypto
 import com.valente.shieldos.network.ShadowsocksClient
 import com.valente.shieldos.network.FullScanWorker
+import com.valente.shieldos.network.StealthWrapper
 import com.valente.shieldos.network.TorManager
 import com.valente.shieldos.network.WarpManager
 import com.valente.shieldos.network.WebRtcBlocker
@@ -45,6 +47,12 @@ class SettingsActivity : AppCompatActivity() {
         "Custom"
     )
     private val DNS_KEYS = listOf("cloudflare", "quad9", "nextdns", "custom")
+
+    private val THEME_OPTIONS = listOf("Dark (default)", "Light", "System default")
+    private val THEME_KEYS = listOf("dark", "light", "system")
+
+    private val LOG_RETENTION_OPTIONS = listOf("1 day", "7 days (default)", "30 days", "Forever")
+    private val LOG_RETENTION_DAYS = listOf(1, 7, 30, -1)
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -87,16 +95,29 @@ class SettingsActivity : AppCompatActivity() {
 
         modeManager = ModeManager(this)
         setupDnsSpinner()
+        setupThemeSpinner()
+        setupLogRetentionSpinner()
         loadCurrentSettings()
         setupListeners()
         setupV2Listeners()
         setupV3Listeners()
         setupV4Listeners()
+        setupV5Listeners()
     }
 
     private fun setupDnsSpinner() {
         val adapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, DNS_OPTIONS)
         binding.spinnerDnsProvider.setAdapter(adapter)
+    }
+
+    private fun setupThemeSpinner() {
+        val adapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, THEME_OPTIONS)
+        binding.spinnerTheme.setAdapter(adapter)
+    }
+
+    private fun setupLogRetentionSpinner() {
+        val adapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, LOG_RETENTION_OPTIONS)
+        binding.spinnerLogRetention.setAdapter(adapter)
     }
 
     private fun loadCurrentSettings() {
@@ -139,6 +160,22 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchBatterySaver.isChecked = prefs.getBoolean("battery_saver_mode", false)
         binding.switchWebrtcProtection.isChecked = WebRtcBlocker.isEnabled(this)
         binding.switchFullScanSchedule.isChecked = prefs.getBoolean("full_scan_enabled", false)
+
+        // v5.0.0 new settings
+        val themeKey = prefs.getString("app_theme", "dark") ?: "dark"
+        val themeIdx = THEME_KEYS.indexOf(themeKey).takeIf { it >= 0 } ?: 0
+        binding.spinnerTheme.setText(THEME_OPTIONS[themeIdx], false)
+
+        val retentionDays = prefs.getInt("log_retention_days", 7)
+        val retentionIdx = LOG_RETENTION_DAYS.indexOf(retentionDays).takeIf { it >= 0 } ?: 1
+        binding.spinnerLogRetention.setText(LOG_RETENTION_OPTIONS[retentionIdx], false)
+        binding.tvLogRetentionInfo.text = when (retentionDays) {
+            -1 -> "Logs kept forever (no automatic deletion)"
+            1 -> "Logs auto-deleted after 1 day"
+            else -> "Logs auto-deleted after $retentionDays days"
+        }
+        binding.switchAutoExport.isChecked = prefs.getBoolean("auto_export_enabled", false)
+        StealthWrapper.isEnabled = prefs.getBoolean("anti_censorship_enabled", false)
 
         isLoadingSettings = false
 
@@ -389,17 +426,20 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchAntiCensorship.setOnCheckedChangeListener { _, isChecked ->
             if (isLoadingSettings) return@setOnCheckedChangeListener
             prefs.edit().putBoolean("anti_censorship_enabled", isChecked).apply()
+            StealthWrapper.isEnabled = isChecked
             if (isChecked) {
                 Thread {
                     val server = try { ShadowsocksClient.findWorkingServer() } catch (e: Exception) { null }
                     runOnUiThread {
                         try {
-                            val msg = if (server != null) "Anti-censorship endpoint reachable: ${server.name}"
-                            else "No anti-censorship endpoint reachable"
+                            val msg = if (server != null) "Stealth Mode ON — endpoint: ${server.name}"
+                            else "Stealth Mode ON — no Shadowsocks endpoint reachable, DPI headers still active"
                             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                         } catch (e: Exception) { /* ignore */ }
                     }
                 }.start()
+            } else {
+                Toast.makeText(this, "Stealth Mode OFF", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -492,5 +532,42 @@ class SettingsActivity : AppCompatActivity() {
     override fun onSupportNavigateUp(): Boolean {
         onBackPressedDispatcher.onBackPressed()
         return true
+    }
+
+    private fun setupV5Listeners() {
+        // Theme spinner
+        binding.spinnerTheme.setOnItemClickListener { _, _, position, _ ->
+            val key = THEME_KEYS[position]
+            prefs.edit().putString("app_theme", key).apply()
+            val mode = when (key) {
+                "light"  -> AppCompatDelegate.MODE_NIGHT_NO
+                "system" -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+                else     -> AppCompatDelegate.MODE_NIGHT_YES
+            }
+            AppCompatDelegate.setDefaultNightMode(mode)
+            Toast.makeText(this, "Theme changed — applied immediately", Toast.LENGTH_SHORT).show()
+        }
+
+        // Log retention spinner
+        binding.spinnerLogRetention.setOnItemClickListener { _, _, position, _ ->
+            val days = LOG_RETENTION_DAYS[position]
+            prefs.edit().putInt("log_retention_days", days).apply()
+            binding.tvLogRetentionInfo.text = when (days) {
+                -1 -> "Logs kept forever (no automatic deletion)"
+                1 -> "Logs auto-deleted after 1 day"
+                else -> "Logs auto-deleted after $days days"
+            }
+        }
+
+        // Auto-export
+        binding.switchAutoExport.setOnCheckedChangeListener { _, isChecked ->
+            if (isLoadingSettings) return@setOnCheckedChangeListener
+            prefs.edit().putBoolean("auto_export_enabled", isChecked).apply()
+            Toast.makeText(
+                this,
+                if (isChecked) "Weekly auto-export enabled" else "Auto-export disabled",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 }

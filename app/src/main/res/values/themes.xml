@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
 
-    <style name="Theme.ShieldOS" parent="Theme.Material3.Dark.NoActionBar">
+    <!-- Light theme — white/navy/gold (applied in MODE_NIGHT_NO) -->
+    <style name="Theme.ShieldOS" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/accent_gold</item>
-        <item name="colorOnPrimary">@color/background</item>
+        <item name="colorOnPrimary">#0A0E1A</item>
         <item name="colorSecondary">@color/accent_gold_light</item>
-        <item name="colorOnSecondary">@color/background</item>
-        <item name="android:windowBackground">@color/background</item>
-        <item name="android:colorBackground">@color/background</item>
-        <item name="colorSurface">@color/surface</item>
-        <item name="colorOnSurface">@color/text_primary</item>
-        <item name="colorOnSurfaceVariant">@color/text_secondary</item>
-        <item name="android:statusBarColor">@color/surface</item>
-        <item name="android:navigationBarColor">@color/background</item>
+        <item name="colorOnSecondary">#0A0E1A</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:colorBackground">#FFFFFF</item>
+        <item name="colorSurface">#F5F5F7</item>
+        <item name="colorOnSurface">#0A0E1A</item>
+        <item name="colorOnSurfaceVariant">#5C6070</item>
+        <item name="android:statusBarColor">#F5F5F7</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
-        <!-- targetSdk 35 forces edge-to-edge on Android 15+; opt out so content never sits under system bars -->
         <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
     </style>
 

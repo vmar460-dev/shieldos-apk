@@ -75,6 +75,12 @@
             android:exported="false"
             android:theme="@style/Theme.ShieldOS" />
 
+        <!-- Onboarding (shown on first install) -->
+        <activity
+            android:name=".ui.setup.OnboardingActivity"
+            android:exported="false"
+            android:theme="@style/Theme.ShieldOS" />
+
         <!-- Settings -->
         <activity
             android:name=".ui.settings.SettingsActivity"

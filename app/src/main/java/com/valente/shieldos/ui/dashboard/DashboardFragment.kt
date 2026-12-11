@@ -110,6 +110,9 @@ class DashboardFragment : Fragment() {
         binding.btnClearHistory.setOnClickListener {
             viewModel.clearAcknowledged()
         }
+        binding.btnExportReport.setOnClickListener {
+            exportSecurityReport()
+        }
         binding.btnViewTimeline.setOnClickListener {
             try {
                 val nav = findNavController()
@@ -287,6 +290,24 @@ class DashboardFragment : Fragment() {
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
+    }
+
+    private fun exportSecurityReport() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val report = viewModel.generateReport()
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Templar Shield Security Report")
+                    putExtra(android.content.Intent.EXTRA_TEXT, report)
+                }
+                startActivity(android.content.Intent.createChooser(intent, "Share Security Report"))
+            } catch (e: Exception) {
+                if (_binding != null) {
+                    Snackbar.make(binding.root, "Export failed: ${e.message}", Snackbar.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     private companion object {

@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -84,5 +87,71 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun rescheduleScans() {
         ScanWorker.schedule(getApplication())
+    }
+
+    /** Generate a security report as plain text for sharing. */
+    suspend fun generateReport(): String = withContext(Dispatchers.IO) {
+        val db = app.database
+        val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+
+        // Threats
+        val allThreats = app.repository.getAllThreatsOnce()
+        val activeCount = allThreats.count { !it.isAcknowledged }
+
+        // Network events (last 24h)
+        val since24h = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        val recentEvents = try {
+            db.networkEventDao().getRecentSync(200)
+        } catch (e: Exception) { emptyList() }
+        val events24h = recentEvents.filter { it.timestamp >= since24h }
+        val topDomains = events24h.groupBy { it.destIp }
+            .entries.sortedByDescending { it.value.size }
+            .take(10)
+
+        // Blocked trackers
+        val trackerCount = try {
+            db.blockedQueryDao().countSince(since24h)
+        } catch (e: Exception) { 0 }
+
+        // Firewall blocks
+        val firewallBlocks = try {
+            db.firewallRuleDao().getActiveRules().sumOf { it.hitCount }
+        } catch (e: Exception) { 0 }
+
+        val sb = StringBuilder()
+        sb.appendLine("================================================")
+        sb.appendLine("    TEMPLAR SHIELD SECURITY REPORT")
+        sb.appendLine("================================================")
+        sb.appendLine("Generated: $dateStr")
+        sb.appendLine()
+        sb.appendLine("THREATS FOUND: $activeCount")
+        if (allThreats.isNotEmpty()) {
+            allThreats.filter { !it.isAcknowledged }.take(20).forEach { t ->
+                sb.appendLine("  [${t.severity}] ${t.appName} (${t.packageName})")
+                sb.appendLine("    → ${t.title}")
+            }
+        } else {
+            sb.appendLine("  No active threats detected.")
+        }
+        sb.appendLine()
+        sb.appendLine("NETWORK EVENTS (last 24h): ${events24h.size} connections")
+        if (topDomains.isNotEmpty()) {
+            sb.appendLine("Top 10 destinations:")
+            topDomains.forEachIndexed { i, (ip, events) ->
+                sb.appendLine("  ${i + 1}. $ip (${events.size}x) — ${events.firstOrNull()?.appName ?: "Unknown"}")
+            }
+        } else {
+            sb.appendLine("  No network events recorded.")
+        }
+        sb.appendLine()
+        sb.appendLine("TRACKERS BLOCKED (last 24h): $trackerCount")
+        sb.appendLine()
+        sb.appendLine("FIREWALL BLOCKS (total): $firewallBlocks")
+        sb.appendLine()
+        sb.appendLine("================================================")
+        sb.appendLine("Templar Shield v5.0.0 — All analysis is on-device.")
+        sb.appendLine("No data was sent to any server to generate this report.")
+        sb.appendLine("================================================")
+        sb.toString()
     }
 }

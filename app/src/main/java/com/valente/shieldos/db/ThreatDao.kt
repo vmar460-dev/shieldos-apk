@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.Flow
 interface ThreatDao {
 
     @Query("SELECT * FROM threats ORDER BY timestamp DESC")
+    suspend fun getAllThreatsOnce(): List<ThreatEntity>
+
+    @Query("SELECT * FROM threats ORDER BY timestamp DESC")
     fun getAllThreats(): Flow<List<ThreatEntity>>
 
     @Query("SELECT * FROM threats WHERE isAcknowledged = 0 ORDER BY severity DESC, timestamp DESC")
@@ -56,6 +59,9 @@ interface ThreatDao {
 
     @Query("DELETE FROM threats WHERE isAcknowledged = 1")
     suspend fun deleteAcknowledged()
+
+    @Query("DELETE FROM threats WHERE isAcknowledged = 1 AND acknowledgedAt < :ts")
+    suspend fun deleteAcknowledgedOlderThan(ts: Long)
 
     @Query("DELETE FROM threats")
     suspend fun deleteAll()
