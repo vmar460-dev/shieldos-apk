@@ -49,4 +49,10 @@
         android:label="Risk Timeline"
         tools:layout="@layout/fragment_timeline" />
 
+    <fragment
+        android:id="@+id/vpnDashboardFragment"
+        android:name="com.valente.shieldos.ui.vpn.VpnDashboardFragment"
+        android:label="VPN"
+        tools:layout="@layout/fragment_vpn_dashboard" />
+
 </navigation>

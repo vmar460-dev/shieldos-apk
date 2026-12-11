@@ -12,8 +12,8 @@ android {
         applicationId = "com.valente.shieldos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "2.3.0"
+        versionCode = 18
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -50,6 +50,7 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
         }
     }
 }
@@ -92,6 +93,10 @@ dependencies {
 
     // OkHttp for DoH (DNS over HTTPS)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // v3.0: post-quantum crypto + encrypted prefs
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
+    implementation("androidx.security:security-crypto:1.0.0")
 
     // Test
     testImplementation("junit:junit:4.13.2")

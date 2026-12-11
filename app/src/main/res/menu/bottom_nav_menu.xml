@@ -21,4 +21,9 @@
         android:icon="@drawable/ic_access"
         android:title="@string/nav_access" />
 
+    <item
+        android:id="@+id/vpnDashboardFragment"
+        android:icon="@drawable/ic_shield"
+        android:title="VPN" />
+
 </menu>

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0A0E1A">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="VPN Dashboard" android:textSize="22sp" android:textStyle="bold"
+            android:textColor="#C9A84C" android:layout_marginBottom="16dp" />
+
+        <TextView android:id="@+id/tvVpnStatus" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textSize="20sp" android:textStyle="bold"
+            android:layout_marginBottom="20dp" android:text="● Disconnected" android:textColor="#8E8E93" />
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="ACTIVE FEATURES" android:textSize="12sp" android:textColor="#C9A84C"
+            android:textAllCaps="true" android:layout_marginBottom="8dp" />
+
+        <TextView android:id="@+id/tvDnsProvider" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#EEEEEE"
+            android:textSize="15sp" android:layout_marginBottom="6dp" android:text="DNS: Cloudflare" />
+
+        <TextView android:id="@+id/tvKillSwitch" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#EEEEEE"
+            android:textSize="15sp" android:layout_marginBottom="6dp" android:text="Kill Switch: OFF" />
+
+        <TextView android:id="@+id/tvDaita" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#EEEEEE"
+            android:textSize="15sp" android:layout_marginBottom="6dp" android:text="DAITA: OFF" />
+
+        <TextView android:id="@+id/tvTor" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#EEEEEE"
+            android:textSize="15sp" android:layout_marginBottom="6dp" android:text="Tor: OFF" />
+
+        <TextView android:id="@+id/tvQuantum" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#EEEEEE"
+            android:textSize="15sp" android:layout_marginBottom="6dp" android:text="Quantum: OFF" />
+
+        <TextView android:id="@+id/tvLanSharing" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#EEEEEE"
+            android:textSize="15sp" android:layout_marginBottom="6dp" android:text="LAN Sharing: OFF" />
+
+        <TextView android:id="@+id/tvIpv6" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#EEEEEE"
+            android:textSize="15sp" android:layout_marginBottom="6dp" android:text="IPv6: OFF" />
+
+        <TextView android:id="@+id/tvAntiCensor" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#EEEEEE"
+            android:textSize="15sp" android:layout_marginBottom="6dp" android:text="Anti-Censorship: OFF" />
+
+        <TextView android:id="@+id/tvDnsLeak" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#EEEEEE"
+            android:textSize="15sp" android:layout_marginBottom="6dp" android:text="DNS Leak Protection: ON" />
+
+        <TextView android:id="@+id/tvAutoConnect" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#EEEEEE"
+            android:textSize="15sp" android:layout_marginBottom="6dp" android:text="Auto-Connect: OFF" />
+
+        <TextView android:id="@+id/tvMtu" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#EEEEEE"
+            android:textSize="15sp" android:layout_marginBottom="6dp" android:text="MTU: 1280" />
+
+    </LinearLayout>
+</ScrollView>

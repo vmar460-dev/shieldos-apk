@@ -38,6 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Local VPN service that intercepts traffic to monitor connections.
  * v2.3.0: Kill switch, Encrypted DNS (DoH), Ad/Tracker blocking, Per-app bypass.
+ * v3.0.0: LAN sharing routes, IPv6 tunnel, custom MTU, DAITA timing, DNS leak protection.
  */
 class NetworkMonitorService : VpnService() {
 
@@ -107,17 +108,69 @@ class NetworkMonitorService : VpnService() {
         }
     }
 
-    private fun startVpn() {
-        if (isRunning.get()) return
+    private fun addPublicRoutes(builder: Builder) {
+        // Public internet routes excluding 10/8, 172.16/12, 192.168/16, 169.254/16
+        val publicRoutes = listOf(
+            "1.0.0.0" to 8, "2.0.0.0" to 7, "4.0.0.0" to 6, "8.0.0.0" to 7,
+            "11.0.0.0" to 8, "12.0.0.0" to 6, "16.0.0.0" to 4, "32.0.0.0" to 3,
+            "64.0.0.0" to 2, "128.0.0.0" to 3, "160.0.0.0" to 5, "168.0.0.0" to 8,
+            "169.0.0.0" to 9, "169.128.0.0" to 10, "169.192.0.0" to 11,
+            "169.224.0.0" to 12, "169.240.0.0" to 13, "169.248.0.0" to 14,
+            "169.252.0.0" to 15, "170.0.0.0" to 7, "172.0.0.0" to 12,
+            "172.32.0.0" to 11, "172.64.0.0" to 10, "172.128.0.0" to 9,
+            "173.0.0.0" to 8, "174.0.0.0" to 7, "176.0.0.0" to 4,
+            "192.0.0.0" to 9, "192.128.0.0" to 11, "192.160.0.0" to 13,
+            "192.169.0.0" to 16, "192.170.0.0" to 15, "192.172.0.0" to 14,
+            "192.176.0.0" to 12, "192.192.0.0" to 10,
+            "193.0.0.0" to 8, "194.0.0.0" to 7, "196.0.0.0" to 6,
+            "200.0.0.0" to 5, "208.0.0.0" to 4, "224.0.0.0" to 4
+        )
+        for ((addr, prefix) in publicRoutes) {
+            try { builder.addRoute(addr, prefix) } catch (e: Exception) { }
+        }
+    }
 
-        val killSwitchEnabled = prefs.getBoolean("kill_switch_enabled", false)
+    private fun isOrbotInstalled(): Boolean {
+        return try { packageManager.getPackageInfo("org.torproject.android", 0); true }
+        catch (e: Exception) {
+            try { packageManager.getPackageInfo("org.torproject.torbrowser", 0); true }
+            catch (e2: Exception) { false }
+        }
+    }
+
+    /** Builder with address, DNS, MTU, LAN-sharing routes and IPv6 applied (shared by start + reconnect). */
+    private fun newConfiguredBuilder(): Builder {
+        val lanSharingEnabled = prefs.getBoolean("lan_sharing_enabled", false)
+        val ipv6TunnelEnabled = prefs.getBoolean("ipv6_tunnel_enabled", false)
+        val mtu = prefs.getInt("vpn_mtu", 1280).coerceIn(1280, 1500)
 
         val builder = Builder()
             .setSession("ShieldOS Monitor")
             .addAddress("10.0.0.2", 32)
             .addDnsServer("8.8.8.8")
-            .addRoute("0.0.0.0", 0)
-            .setMtu(1500)
+            .setMtu(mtu)
+
+        if (lanSharingEnabled) {
+            addPublicRoutes(builder)
+        } else {
+            builder.addRoute("0.0.0.0", 0)
+        }
+
+        if (ipv6TunnelEnabled) {
+            try {
+                builder.addAddress("fd00::1", 128)
+                builder.addRoute("::", 0)
+                builder.addDnsServer("2606:4700:4700::1111")
+            } catch (e: Exception) { /* ignore */ }
+        }
+        return builder
+    }
+
+    private fun startVpn() {
+        if (isRunning.get()) return
+
+        val killSwitchEnabled = prefs.getBoolean("kill_switch_enabled", false)
+        val builder = newConfiguredBuilder()
 
         if (killSwitchEnabled) {
             try { builder.setBlocking(true) } catch (e: Exception) { /* ignore */ }
@@ -168,6 +221,9 @@ class NetworkMonitorService : VpnService() {
         val adBlockEnabled = prefs.getBoolean("ad_block_enabled", true)
         val dnsProvider = prefs.getString("dns_provider", "cloudflare") ?: "cloudflare"
         val useDoh = dnsProvider != "system"
+        val daitaEnabled = prefs.getBoolean("daita_enabled", false)
+        val dnsLeakProtection = prefs.getBoolean("dns_leak_protection", true)
+        val daitaRandom = java.util.Random()
 
         while (isRunning.get() && !Thread.currentThread().isInterrupted) {
             try {
@@ -200,7 +256,8 @@ class NetworkMonitorService : VpnService() {
                                         val dnsPayload = buffer.array().copyOfRange(dnsPayloadOffset, length)
                                         val handled = handleDnsPacket(
                                             dnsPayload, outputStream, buffer.array(), length,
-                                            ipHeaderLen, dnsPayloadOffset, adBlockEnabled, useDoh, dohEndpoint
+                                            ipHeaderLen, dnsPayloadOffset, adBlockEnabled, useDoh, dohEndpoint,
+                                            dnsLeakProtection
                                         )
                                         if (handled) continue
                                     }
@@ -216,6 +273,12 @@ class NetworkMonitorService : VpnService() {
                     false
                 }
                 if (blocked) continue
+
+                if (daitaEnabled) {
+                    try {
+                        if (daitaRandom.nextInt(100) < 20) Thread.sleep(daitaRandom.nextInt(10).toLong() + 1L)
+                    } catch (e: InterruptedException) { break }
+                }
 
                 outputStream.write(buffer.array(), 0, length)
             } catch (e: InterruptedException) {
@@ -242,7 +305,8 @@ class NetworkMonitorService : VpnService() {
         dnsPayloadOffset: Int,
         adBlockEnabled: Boolean,
         useDoh: Boolean,
-        dohEndpoint: String
+        dohEndpoint: String,
+        dnsLeakProtection: Boolean
     ): Boolean {
         val domain = parseDnsQueryDomain(dnsPayload) ?: return false
 
@@ -270,6 +334,12 @@ class NetworkMonitorService : VpnService() {
             }
         }
 
+        // DoH failed: answer NXDOMAIN rather than letting the query leave in plaintext
+        if (dnsLeakProtection && useDoh) {
+            val nxResponse = craftNxdomainResponse(dnsPayload)
+            writeUdpResponse(outputStream, rawPacket, ipHeaderLen, nxResponse)
+            return true
+        }
         return false
     }
 
@@ -355,12 +425,7 @@ class NetworkMonitorService : VpnService() {
                 if (!isRunning.get()) break
                 try {
                     val killSwitchEnabled = prefs.getBoolean("kill_switch_enabled", false)
-                    val builder = Builder()
-                        .setSession("ShieldOS Monitor")
-                        .addAddress("10.0.0.2", 32)
-                        .addDnsServer("8.8.8.8")
-                        .addRoute("0.0.0.0", 0)
-                        .setMtu(1500)
+                    val builder = newConfiguredBuilder()
 
                     if (killSwitchEnabled) {
                         try { builder.setBlocking(true) } catch (e: Exception) { /* ignore */ }
@@ -506,9 +571,18 @@ class NetworkMonitorService : VpnService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val torActive = prefs.getBoolean("tor_routing_enabled", false) && isOrbotInstalled()
+        val quantumActive = prefs.getBoolean("quantum_resistant_enabled", false)
+        val dnsLeakActive = prefs.getBoolean("dns_leak_protection", true)
+        val daitaActive = prefs.getBoolean("daita_enabled", false)
+        val features = StringBuilder("Monitoring connections")
+        if (torActive) features.insert(0, "Tor • ")
+        if (quantumActive) features.insert(0, "Quantum • ")
+        if (dnsLeakActive) features.append(" • DNS Protected")
+        if (daitaActive) features.append(" • DAITA")
         return NotificationCompat.Builder(this, ShieldOSApplication.CHANNEL_SERVICE)
             .setContentTitle("Templar Shield VPN Active")
-            .setContentText("Monitoring connections, blocking trackers")
+            .setContentText(features.toString())
             .setSmallIcon(R.drawable.ic_network)
             .setContentIntent(openIntent)
             .setOngoing(true)

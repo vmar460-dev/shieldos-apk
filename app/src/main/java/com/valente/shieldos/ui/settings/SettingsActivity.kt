@@ -20,6 +20,8 @@ import com.valente.shieldos.core.AppMode
 import com.valente.shieldos.core.ModeManager
 import com.valente.shieldos.databinding.ActivitySettingsBinding
 import com.valente.shieldos.network.NetworkMonitorService
+import com.valente.shieldos.network.QuantumCrypto
+import com.valente.shieldos.network.ShadowsocksClient
 import com.valente.shieldos.service.LocalAIBotService
 import com.valente.shieldos.service.ScanWorker
 import com.valente.shieldos.ui.signatures.SignatureImportActivity
@@ -84,6 +86,7 @@ class SettingsActivity : AppCompatActivity() {
         setupListeners()
         setupV2Listeners()
         setupV3Listeners()
+        setupV4Listeners()
     }
 
     private fun setupDnsSpinner() {
@@ -115,6 +118,17 @@ class SettingsActivity : AppCompatActivity() {
         binding.spinnerDnsProvider.setText(DNS_OPTIONS[dnsIdx], false)
         binding.layoutCustomDns.visibility = if (dnsKey == "custom") View.VISIBLE else View.GONE
         binding.etCustomDnsUrl.setText(prefs.getString("dns_custom_url", ""))
+
+        // v3.0.0 new settings
+        binding.switchLanSharing.isChecked = prefs.getBoolean("lan_sharing_enabled", false)
+        binding.switchIpv6Tunnel.isChecked = prefs.getBoolean("ipv6_tunnel_enabled", false)
+        binding.switchDaita.isChecked = prefs.getBoolean("daita_enabled", false)
+        binding.switchTorRouting.isChecked = prefs.getBoolean("tor_routing_enabled", false)
+        binding.switchAntiCensorship.isChecked = prefs.getBoolean("anti_censorship_enabled", false)
+        binding.switchQuantumResistant.isChecked = prefs.getBoolean("quantum_resistant_enabled", false)
+        binding.switchAutoConnect.isChecked = prefs.getBoolean("auto_connect_enabled", false)
+        binding.switchDnsLeakProtection.isChecked = prefs.getBoolean("dns_leak_protection", true)
+        binding.etMtu.setText(prefs.getInt("vpn_mtu", 1280).toString())
 
         isLoadingSettings = false
     }
@@ -274,6 +288,111 @@ class SettingsActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 Toast.makeText(this, "Could not open bypass list", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    private fun setupV4Listeners() {
+        fun bindPref(switch: android.widget.CompoundButton, key: String) {
+            switch.setOnCheckedChangeListener { _, isChecked ->
+                if (isLoadingSettings) return@setOnCheckedChangeListener
+                prefs.edit().putBoolean(key, isChecked).apply()
+                notifyVpnRestartNeeded()
+            }
+        }
+        bindPref(binding.switchLanSharing, "lan_sharing_enabled")
+        bindPref(binding.switchIpv6Tunnel, "ipv6_tunnel_enabled")
+        bindPref(binding.switchDaita, "daita_enabled")
+        bindPref(binding.switchDnsLeakProtection, "dns_leak_protection")
+
+        binding.switchAutoConnect.setOnCheckedChangeListener { _, isChecked ->
+            if (isLoadingSettings) return@setOnCheckedChangeListener
+            prefs.edit().putBoolean("auto_connect_enabled", isChecked).apply()
+        }
+
+        // Tor: needs Orbot
+        binding.switchTorRouting.setOnCheckedChangeListener { _, isChecked ->
+            if (isLoadingSettings) return@setOnCheckedChangeListener
+            if (isChecked && !isOrbotInstalled()) {
+                isLoadingSettings = true
+                binding.switchTorRouting.isChecked = false
+                isLoadingSettings = false
+                prefs.edit().putBoolean("tor_routing_enabled", false).apply()
+                try {
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("Orbot Required")
+                        .setMessage("Tor routing needs the Orbot app (from the Tor Project).\n\nInstall Orbot, then enable this switch again.")
+                        .setPositiveButton("Get Orbot") { _, _ ->
+                            try {
+                                startActivity(
+                                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://orbot.app/download"))
+                                )
+                            } catch (e: Exception) {
+                                Toast.makeText(this, "Could not open browser", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                } catch (e: Exception) { /* ignore */ }
+                return@setOnCheckedChangeListener
+            }
+            prefs.edit().putBoolean("tor_routing_enabled", isChecked).apply()
+        }
+
+        // Anti-censorship: probe the endpoint list off the main thread
+        binding.switchAntiCensorship.setOnCheckedChangeListener { _, isChecked ->
+            if (isLoadingSettings) return@setOnCheckedChangeListener
+            prefs.edit().putBoolean("anti_censorship_enabled", isChecked).apply()
+            if (isChecked) {
+                Thread {
+                    val server = try { ShadowsocksClient.findWorkingServer() } catch (e: Exception) { null }
+                    runOnUiThread {
+                        try {
+                            val msg = if (server != null) "Anti-censorship endpoint reachable: ${server.name}"
+                            else "No anti-censorship endpoint reachable"
+                            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                        } catch (e: Exception) { /* ignore */ }
+                    }
+                }.start()
+            }
+        }
+
+        // Quantum-resistant keys
+        binding.switchQuantumResistant.setOnCheckedChangeListener { _, isChecked ->
+            if (isLoadingSettings) return@setOnCheckedChangeListener
+            prefs.edit().putBoolean("quantum_resistant_enabled", isChecked).apply()
+            if (isChecked) {
+                try {
+                    QuantumCrypto.initialize(this)
+                    Toast.makeText(this, QuantumCrypto.statusString(), Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Quantum crypto unavailable", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        binding.btnSaveMtu.setOnClickListener {
+            val mtu = binding.etMtu.text?.toString()?.toIntOrNull()
+            if (mtu == null || mtu < 1280 || mtu > 1500) {
+                Toast.makeText(this, "MTU must be between 1280 and 1500", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            prefs.edit().putInt("vpn_mtu", mtu).apply()
+            Toast.makeText(this, "MTU set to $mtu", Toast.LENGTH_SHORT).show()
+            notifyVpnRestartNeeded()
+        }
+    }
+
+    private fun isOrbotInstalled(): Boolean {
+        return try { packageManager.getPackageInfo("org.torproject.android", 0); true }
+        catch (e: Exception) {
+            try { packageManager.getPackageInfo("org.torproject.torbrowser", 0); true }
+            catch (e2: Exception) { false }
+        }
+    }
+
+    private fun notifyVpnRestartNeeded() {
+        if (modeManager.isVpnMonitorEnabled()) {
+            Toast.makeText(this, "Turn Network Monitor off and on to apply", Toast.LENGTH_SHORT).show()
         }
     }
 

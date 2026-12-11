@@ -48,7 +48,8 @@ class MainActivity : AppCompatActivity() {
         val appBarConfiguration = AppBarConfiguration(
             setOf(
                 R.id.dashboardFragment, R.id.appListFragment,
-                R.id.networkFragment, R.id.accessLogFragment
+                R.id.networkFragment, R.id.accessLogFragment,
+                R.id.vpnDashboardFragment
             )
         )
         setupActionBarWithNavController(navController, appBarConfiguration)
