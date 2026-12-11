@@ -554,6 +554,98 @@
                 android:layout_marginTop="8dp"
                 android:text="Export Signatures" />
 
+
+            <!-- Remote VPN Section -->
+            <View android:layout_width="match_parent" android:layout_height="1dp"
+                android:background="?attr/colorControlNormal" android:layout_marginVertical="16dp"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Remote VPN (IP Hiding)" android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="?attr/colorPrimary" android:layout_marginBottom="8dp"/>
+            <Button android:id="@+id/btnServerSelection"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="WARP / WireGuard Server Selection" android:layout_marginBottom="16dp"/>
+
+            <!-- Firewall Section -->
+            <View android:layout_width="match_parent" android:layout_height="1dp"
+                android:background="?attr/colorControlNormal" android:layout_marginVertical="16dp"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Firewall Rules" android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="?attr/colorPrimary" android:layout_marginBottom="8dp"/>
+            <Button android:id="@+id/btnFirewallRules"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Manage Firewall Rules" android:layout_marginBottom="16dp"/>
+
+            <!-- WebRTC Protection -->
+            <View android:layout_width="match_parent" android:layout_height="1dp"
+                android:background="?attr/colorControlNormal" android:layout_marginVertical="16dp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="8dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="WebRTC Leak Protection" android:textAppearance="?attr/textAppearanceBodyLarge"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="Blocks STUN traffic that could reveal your real IP"
+                        android:textAppearance="?attr/textAppearanceBodySmall"/>
+                </LinearLayout>
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchWebrtcProtection"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+            </LinearLayout>
+
+            <!-- Battery Saver Section -->
+            <View android:layout_width="match_parent" android:layout_height="1dp"
+                android:background="?attr/colorControlNormal" android:layout_marginVertical="16dp"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Battery &amp; Performance" android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="?attr/colorPrimary" android:layout_marginBottom="8dp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="8dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="Battery Saver Mode" android:textAppearance="?attr/textAppearanceBodyLarge"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="Scan interval 6h, reduce logging — est. 15% less battery"
+                        android:textAppearance="?attr/textAppearanceBodySmall"/>
+                </LinearLayout>
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchBatterySaver"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+            </LinearLayout>
+
+            <!-- Scheduled Scans Section -->
+            <View android:layout_width="match_parent" android:layout_height="1dp"
+                android:background="?attr/colorControlNormal" android:layout_marginVertical="16dp"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Scheduled Scans" android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="?attr/colorPrimary" android:layout_marginBottom="8dp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="8dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="Weekly Full Scan" android:textAppearance="?attr/textAppearanceBodyLarge"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="Run full device scan weekly (default: Sunday 2am)"
+                        android:textAppearance="?attr/textAppearanceBodySmall"/>
+                </LinearLayout>
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchFullScanSchedule"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+            </LinearLayout>
+
+            <!-- Permissions & Privacy Section -->
+            <View android:layout_width="match_parent" android:layout_height="1dp"
+                android:background="?attr/colorControlNormal" android:layout_marginVertical="16dp"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Permissions &amp; Privacy" android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="?attr/colorPrimary" android:layout_marginBottom="8dp"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="• INTERNET — Needed for DoH DNS and remote VPN\n• RECEIVE_BOOT_COMPLETED — Auto-connect on startup\n• BIND_VPN_SERVICE — All VPN features\n• FOREGROUND_SERVICE — Keeps security scanning running\n• DEVICE_ADMIN (optional) — Lets panic mode lock screen\n• SEND_SMS (optional) — Only for panic mode SMS alert\n• QUERY_ALL_PACKAGES — Scan all installed apps"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:lineSpacingMultiplier="1.5" android:layout_marginBottom="16dp"/>
+
         </LinearLayout>
     </ScrollView>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

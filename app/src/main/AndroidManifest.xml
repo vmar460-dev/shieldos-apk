@@ -87,6 +87,10 @@
             android:exported="false"
             android:label="App VPN Bypass" />
 
+        <!-- v4.0.0: WARP / WireGuard server selection + firewall rules -->
+        <activity android:name=".ui.vpn.ServerSelectionActivity" android:exported="false" />
+        <activity android:name=".ui.firewall.FirewallActivity" android:exported="false" />
+
         <!-- Foreground service -->
         <service
             android:name=".service.ShieldService"

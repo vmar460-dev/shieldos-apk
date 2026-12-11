@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Privacy Transparency" android:textAppearance="?attr/textAppearanceHeadlineSmall"
+            android:layout_marginBottom="16dp"/>
+
+        <!-- LOCAL ONLY section -->
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="LOCAL ONLY — never leaves your phone"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textColor="@android:color/holo_green_dark"
+            android:layout_marginBottom="8dp"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="✅ Threat Scanner — analyzes apps locally\n✅ AI Security Bot — runs on-device\n✅ Clipboard Monitor — stays local\n✅ Camera/Mic Log — stays local\n✅ Ad Blocker — DNS blocks locally\n✅ Threat History — stored on device only"
+            android:lineSpacingMultiplier="1.6" android:layout_marginBottom="24dp"/>
+
+        <View android:layout_width="match_parent" android:layout_height="1dp"
+            android:background="?attr/colorControlNormal" android:layout_marginBottom="16dp"/>
+
+        <!-- REMOTE section -->
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="REMOTE — traffic goes through external servers"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textColor="@android:color/holo_orange_dark"
+            android:layout_marginBottom="8dp"/>
+
+        <!-- WARP row -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="8dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="🌐 IP Hiding (WARP) — Cloudflare servers"/>
+            <TextView android:id="@+id/tvWarpStatus"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="OFF"/>
+        </LinearLayout>
+
+        <!-- Tor row -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="8dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="🧅 Tor Routing — Tor network (3 hops)"/>
+            <TextView android:id="@+id/tvTorStatus"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="OFF"/>
+        </LinearLayout>
+
+        <!-- Shadowsocks row -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="8dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="🌍 Shadowsocks — 3rd party servers"/>
+            <TextView android:id="@+id/tvShadowsocksStatus"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="OFF"/>
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

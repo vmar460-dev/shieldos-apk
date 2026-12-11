@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.google.android.material.appbar.AppBarLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+        <androidx.appcompat.widget.Toolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            android:background="?attr/colorPrimary"
+            app:title="Firewall Rules"
+            app:titleTextColor="@android:color/white" />
+    </com.google.android.material.appbar.AppBarLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="16dp"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior">
+
+        <!-- Add domain row -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:layout_marginBottom="8dp">
+            <EditText android:id="@+id/etDomain"
+                android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:hint="Block domain (e.g. ads.example.com)"
+                android:inputType="textUri" android:imeOptions="actionDone"/>
+            <Button android:id="@+id/btnAddDomain"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Block" android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+        <!-- Category section -->
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Block Categories:" android:textAppearance="?attr/textAppearanceTitleSmall"
+            android:layout_marginBottom="4dp"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:layout_marginBottom="8dp">
+            <CheckBox android:id="@+id/cbSocial" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1" android:text="Social"/>
+            <CheckBox android:id="@+id/cbAds" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1" android:text="Ads"/>
+            <CheckBox android:id="@+id/cbTracking" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1" android:text="Tracking"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:layout_marginBottom="16dp">
+            <CheckBox android:id="@+id/cbNews" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1" android:text="News"/>
+            <CheckBox android:id="@+id/cbGaming" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1" android:text="Gaming"/>
+            <View android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"/>
+        </LinearLayout>
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Active Rules:" android:textAppearance="?attr/textAppearanceTitleSmall"
+            android:layout_marginBottom="8dp"/>
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvFirewallRules"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"/>
+    </LinearLayout>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

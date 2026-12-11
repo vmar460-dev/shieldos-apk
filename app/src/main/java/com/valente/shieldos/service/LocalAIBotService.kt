@@ -85,6 +85,47 @@ class LocalAIBotService : LifecycleService() {
         handler.postDelayed(analysisRunnable, ANALYSIS_INTERVAL_MS)
     }
 
+    fun explainThreat(threat: com.valente.shieldos.model.Threat): String {
+        val severityDesc = when (threat.severity) {
+            com.valente.shieldos.model.ThreatSeverity.CRITICAL -> "a critical"
+            com.valente.shieldos.model.ThreatSeverity.HIGH -> "a high-severity"
+            com.valente.shieldos.model.ThreatSeverity.MEDIUM -> "a medium-severity"
+            com.valente.shieldos.model.ThreatSeverity.LOW -> "a low-severity"
+        }
+        return "Found: ${threat.title} in ${threat.appName} (${threat.packageName}). " +
+            "This is $severityDesc threat. ${threat.explanation}"
+    }
+
+    fun suggestAction(threat: com.valente.shieldos.model.Threat): String {
+        return when (threat.severity) {
+            com.valente.shieldos.model.ThreatSeverity.CRITICAL ->
+                "URGENT: ${threat.recommendedAction} Uninstall ${threat.appName} immediately via Settings → Apps."
+            com.valente.shieldos.model.ThreatSeverity.HIGH -> "Recommended: ${threat.recommendedAction}"
+            com.valente.shieldos.model.ThreatSeverity.MEDIUM -> "Suggested: ${threat.recommendedAction}"
+            com.valente.shieldos.model.ThreatSeverity.LOW -> "Note: ${threat.recommendedAction}"
+        }
+    }
+
+    private fun showThreatNotification(threat: com.valente.shieldos.model.Threat) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val explanation = explainThreat(threat)
+        val action = suggestAction(threat)
+        val intent = android.content.Intent(this, com.valente.shieldos.MainActivity::class.java)
+        val pi = android.app.PendingIntent.getActivity(
+            this, threat.id.toInt(), intent,
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notif = androidx.core.app.NotificationCompat.Builder(this, CHANNEL_AI_BOT)
+            .setSmallIcon(R.drawable.ic_shield)
+            .setContentTitle("Threat: ${threat.title}")
+            .setContentText(explanation)
+            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText("$explanation\n\n$action"))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(NOTIFICATION_ID + threat.id.toInt(), notif)
+    }
+
     private fun runHeuristicAnalysis() {
         val monitor = clipboardMonitor ?: return
         lifecycleScope.launch {

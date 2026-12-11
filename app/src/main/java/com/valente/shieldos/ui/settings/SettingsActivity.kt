@@ -23,7 +23,10 @@ import com.valente.shieldos.databinding.ActivitySettingsBinding
 import com.valente.shieldos.network.NetworkMonitorService
 import com.valente.shieldos.network.QuantumCrypto
 import com.valente.shieldos.network.ShadowsocksClient
+import com.valente.shieldos.network.FullScanWorker
 import com.valente.shieldos.network.TorManager
+import com.valente.shieldos.network.WarpManager
+import com.valente.shieldos.network.WebRtcBlocker
 import com.valente.shieldos.service.LocalAIBotService
 import com.valente.shieldos.service.ScanWorker
 import com.valente.shieldos.ui.signatures.SignatureImportActivity
@@ -131,6 +134,11 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchAutoConnect.isChecked = prefs.getBoolean("auto_connect_enabled", false)
         binding.switchDnsLeakProtection.isChecked = prefs.getBoolean("dns_leak_protection", true)
         binding.etMtu.setText(prefs.getInt("vpn_mtu", 1280).toString())
+
+        // v4.0.0 new settings
+        binding.switchBatterySaver.isChecked = prefs.getBoolean("battery_saver_mode", false)
+        binding.switchWebrtcProtection.isChecked = WebRtcBlocker.isEnabled(this)
+        binding.switchFullScanSchedule.isChecked = prefs.getBoolean("full_scan_enabled", false)
 
         isLoadingSettings = false
 
@@ -418,6 +426,31 @@ class SettingsActivity : AppCompatActivity() {
             prefs.edit().putInt("vpn_mtu", mtu).apply()
             Toast.makeText(this, "MTU set to $mtu", Toast.LENGTH_SHORT).show()
             notifyVpnRestartNeeded()
+        }
+
+        // v4.0.0
+        binding.switchBatterySaver.setOnCheckedChangeListener { _, isChecked ->
+            if (isLoadingSettings) return@setOnCheckedChangeListener
+            prefs.edit().putBoolean("battery_saver_mode", isChecked).apply()
+            Toast.makeText(this, if (isChecked) "Battery Saver ON — scan interval extended to 6h" else "Battery Saver OFF", Toast.LENGTH_SHORT).show()
+        }
+        binding.switchWebrtcProtection.setOnCheckedChangeListener { _, isChecked ->
+            if (isLoadingSettings) return@setOnCheckedChangeListener
+            WebRtcBlocker.setEnabled(this, isChecked)
+            Toast.makeText(this, if (isChecked) "WebRTC protection enabled" else "WebRTC protection disabled", Toast.LENGTH_SHORT).show()
+        }
+        binding.switchFullScanSchedule.setOnCheckedChangeListener { _, isChecked ->
+            if (isLoadingSettings) return@setOnCheckedChangeListener
+            prefs.edit().putBoolean("full_scan_enabled", isChecked).apply()
+            if (isChecked) FullScanWorker.schedule(this)
+            else FullScanWorker.cancel(this)
+            Toast.makeText(this, if (isChecked) "Weekly scan scheduled" else "Weekly scan cancelled", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnServerSelection.setOnClickListener {
+            startActivity(Intent(this, com.valente.shieldos.ui.vpn.ServerSelectionActivity::class.java))
+        }
+        binding.btnFirewallRules.setOnClickListener {
+            startActivity(Intent(this, com.valente.shieldos.ui.firewall.FirewallActivity::class.java))
         }
     }
 

@@ -20,9 +20,10 @@ import kotlinx.coroutines.launch
         NetworkEventEntity::class,
         AccessLogEntity::class,
         RiskSnapshotEntity::class,
-        BlockedQueryEntity::class
+        BlockedQueryEntity::class,
+        FirewallRuleEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class ThreatDatabase : RoomDatabase() {
@@ -33,6 +34,7 @@ abstract class ThreatDatabase : RoomDatabase() {
     abstract fun accessLogDao(): AccessLogDao
     abstract fun riskSnapshotDao(): RiskSnapshotDao
     abstract fun blockedQueryDao(): BlockedQueryDao
+    abstract fun firewallRuleDao(): FirewallRuleDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -52,6 +54,22 @@ abstract class ThreatDatabase : RoomDatabase() {
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("CREATE TABLE IF NOT EXISTS `blocked_queries` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `domain` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `appPackage` TEXT NOT NULL)")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `firewall_rules` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `domain` TEXT NOT NULL DEFAULT '',
+                        `category` TEXT NOT NULL DEFAULT '',
+                        `ruleType` TEXT NOT NULL DEFAULT 'DOMAIN',
+                        `isEnabled` INTEGER NOT NULL DEFAULT 1,
+                        `hitCount` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL DEFAULT 0
+                    )
+                """.trimIndent())
             }
         }
 
@@ -76,7 +94,7 @@ abstract class ThreatDatabase : RoomDatabase() {
                             }
                         }
                     })
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                 INSTANCE = instance
                 // Pre-populate immediately if first time

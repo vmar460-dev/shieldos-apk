@@ -12,8 +12,8 @@ android {
         applicationId = "com.valente.shieldos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "3.1.0"
+        versionCode = 24
+        versionName = "4.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -101,6 +101,9 @@ dependencies {
     // Embedded Tor
     implementation("info.guardianproject:tor-android:0.4.8.11")
     implementation("info.guardianproject:jtorctl:0.4.5.7")
+
+    // WireGuard tunnel (Cloudflare WARP)
+    implementation("com.wireguard.android:tunnel:1.0.20230706")
 
     // Test
     testImplementation("junit:junit:4.13.2")
