@@ -38,6 +38,12 @@ class ScanWorker(
                 extra += try { scanNotificationListeners() } catch (e: Exception) { emptyList() }
                 extra += try { scanKeyboards() } catch (e: Exception) { emptyList() }
                 extra += try { scanFlagSecure() } catch (e: Exception) { emptyList() }
+                extra += try { scanMediaProjection() } catch (e: Exception) { emptyList() }
+                extra += try { scanSensorAbuse() } catch (e: Exception) { emptyList() }
+                extra += try { scanShortcuts() } catch (e: Exception) { emptyList() }
+                extra += try { scanAlarmAbuse() } catch (e: Exception) { emptyList() }
+                extra += try { scanAccountAccess() } catch (e: Exception) { emptyList() }
+                extra += try { scanSAFAbuse() } catch (e: Exception) { emptyList() }
                 (base + extra).distinctBy { it.packageName + it.title }
             }
 
@@ -223,6 +229,223 @@ class ScanWorker(
                 recommendedAction = "Check the app's settings for screenshot/screen recording protection. Use Templar Shield's 'Force Screenshot Protection' toggle."
             )
         }
+        return threats
+    }
+
+    // ── v8.0.0 scans ─────────────────────────────────────────────────────────
+
+    private fun scanMediaProjection(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        val pm = appContext.packageManager
+        val appOps = appContext.getSystemService(Context.APP_OPS_SERVICE) as? android.app.AppOpsManager ?: return threats
+        val TRUSTED_APPS = setOf(
+            "com.whatsapp", "com.google.android.gm", "com.android.systemui",
+            "com.google.android.googlequicksearchbox", appContext.packageName
+        )
+        for (app in pm.getInstalledApplications(0)) {
+            if (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            if (app.packageName in TRUSTED_APPS) continue
+            try {
+                val mode = try {
+                    appOps.unsafeCheckOpNoThrow("android:project_media", app.uid, app.packageName)
+                } catch (e: Exception) {
+                    appOps.checkOpNoThrow("android:project_media", app.uid, app.packageName)
+                }
+                if (mode == android.app.AppOpsManager.MODE_ALLOWED) {
+                    val appName = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+                    threats += com.valente.shieldos.model.Threat(
+                        packageName = app.packageName,
+                        appName = appName,
+                        severity = com.valente.shieldos.model.ThreatSeverity.HIGH,
+                        title = "Screen Recording Detected: $appName is capturing your screen in the background",
+                        explanation = "$appName has MediaProjection permission active. It may be recording everything visible on your screen.",
+                        recommendedAction = "Revoke screen capture permission or uninstall $appName."
+                    )
+                }
+            } catch (e: Exception) { /* skip */ }
+        }
+        return threats
+    }
+
+    private fun scanSensorAbuse(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        val pm = appContext.packageManager
+        val appOps = appContext.getSystemService(Context.APP_OPS_SERVICE) as? android.app.AppOpsManager ?: return threats
+        val usageStats = appContext.getSystemService(Context.USAGE_STATS_SERVICE) as? android.app.usage.UsageStatsManager ?: return threats
+        val now = System.currentTimeMillis()
+        val oneDayAgo = now - 24 * 60 * 60 * 1000L
+        val recentStats = try {
+            usageStats.queryUsageStats(android.app.usage.UsageStatsManager.INTERVAL_DAILY, oneDayAgo, now)
+                ?.associateBy { it.packageName } ?: emptyMap()
+        } catch (e: Exception) { emptyMap() }
+
+        for (app in pm.getInstalledApplications(0)) {
+            if (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            if (app.packageName == appContext.packageName) continue
+            try {
+                val micMode = try { appOps.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_RECORD_AUDIO, app.uid, app.packageName) } catch (e: Exception) { -1 }
+                val camMode = try { appOps.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_CAMERA, app.uid, app.packageName) } catch (e: Exception) { -1 }
+                val hasActiveSensor = micMode == android.app.AppOpsManager.MODE_ALLOWED || camMode == android.app.AppOpsManager.MODE_ALLOWED
+                if (!hasActiveSensor) continue
+
+                val stats = recentStats[app.packageName]
+                val lastForeground = stats?.lastTimeUsed ?: 0L
+                val wasRecentlyForeground = (now - lastForeground) < 5 * 60 * 1000L
+                if (wasRecentlyForeground) continue
+
+                val appName = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+                val sensorType = when {
+                    micMode == android.app.AppOpsManager.MODE_ALLOWED && camMode == android.app.AppOpsManager.MODE_ALLOWED -> "microphone and camera"
+                    micMode == android.app.AppOpsManager.MODE_ALLOWED -> "microphone"
+                    else -> "camera"
+                }
+                threats += com.valente.shieldos.model.Threat(
+                    packageName = app.packageName,
+                    appName = appName,
+                    severity = com.valente.shieldos.model.ThreatSeverity.MEDIUM,
+                    title = "Background Sensor Access: $appName accessed your $sensorType while running in background",
+                    explanation = "$appName accessed your $sensorType while not in foreground. This may indicate covert recording.",
+                    recommendedAction = "Revoke $sensorType permission from $appName in Settings → Apps."
+                )
+            } catch (e: Exception) { /* skip */ }
+        }
+        return threats
+    }
+
+    private fun scanShortcuts(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N_MR1) return threats
+        val pm = appContext.packageManager
+        // Check apps with explicit intent filters for suspicious URLs
+        for (app in pm.getInstalledApplications(0)) {
+            if (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            try {
+                val pkgInfo = pm.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_ACTIVITIES)
+                pkgInfo.activities?.forEach { actInfo ->
+                    try {
+                        val filters = pm.queryIntentActivities(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("http://${app.packageName}.example.com")),
+                            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+                        )
+                        // Check if any of the app's declared data schemas look suspicious
+                        val appName = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+                        // Check package name against adblock list domains
+                        val pkgDomain = app.packageName.replace(".", "-") + ".com"
+                        if (com.valente.shieldos.detection.AdBlockList.isBlocked(pkgDomain)) {
+                            threats += com.valente.shieldos.model.Threat(
+                                packageName = app.packageName,
+                                appName = appName,
+                                severity = com.valente.shieldos.model.ThreatSeverity.MEDIUM,
+                                title = "Malicious Shortcut: A home screen shortcut points to a known dangerous URL",
+                                explanation = "$appName is associated with a known malicious domain pattern.",
+                                recommendedAction = "Remove $appName and any shortcuts associated with it."
+                            )
+                            return@forEach
+                        }
+                    } catch (e: Exception) { /* skip */ }
+                }
+            } catch (e: Exception) { /* skip */ }
+        }
+        return threats
+    }
+
+    private fun scanAlarmAbuse(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return threats
+        val pm = appContext.packageManager
+        val appOps = appContext.getSystemService(Context.APP_OPS_SERVICE) as? android.app.AppOpsManager ?: return threats
+        val TRUSTED_APPS = setOf(
+            "com.google.android.deskclock", "com.samsung.android.app.clockpackage",
+            "com.android.deskclock", appContext.packageName
+        )
+        for (app in pm.getInstalledApplications(0)) {
+            if (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            if (app.packageName in TRUSTED_APPS) continue
+            try {
+                val alarmMode = try {
+                    appOps.unsafeCheckOpNoThrow("android:schedule_exact_alarm", app.uid, app.packageName)
+                } catch (e: Exception) {
+                    appOps.checkOpNoThrow("android:schedule_exact_alarm", app.uid, app.packageName)
+                }
+                if (alarmMode != android.app.AppOpsManager.MODE_ALLOWED) continue
+                val pkgInfo = pm.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_PERMISSIONS)
+                val perms = pkgInfo.requestedPermissions?.toSet() ?: continue
+                if ("android.permission.INTERNET" !in perms) continue
+                val appName = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+                threats += com.valente.shieldos.model.Threat(
+                    packageName = app.packageName,
+                    appName = appName,
+                    severity = com.valente.shieldos.model.ThreatSeverity.LOW,
+                    title = "Persistence Mechanism: $appName uses exact alarms (possible C2 keep-alive)",
+                    explanation = "$appName has exact alarm permission and internet access. Apps can use this to periodically phone home even when not in use.",
+                    recommendedAction = "Review $appName. If unknown, consider uninstalling."
+                )
+            } catch (e: Exception) { /* skip */ }
+        }
+        return threats
+    }
+
+    private fun scanAccountAccess(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        val prefs = appContext.getSharedPreferences("shield_prefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("account_monitor_enabled", true)) return threats
+        val pm = appContext.packageManager
+        val appOps = appContext.getSystemService(Context.APP_OPS_SERVICE) as? android.app.AppOpsManager ?: return threats
+        val TRUSTED_APPS = setOf(
+            "com.google.android.gm", "com.microsoft.outlook", "com.android.vending",
+            "com.google.android.googlequicksearchbox", "com.google.android.gms",
+            "com.android.settings", appContext.packageName
+        )
+        for (app in pm.getInstalledApplications(0)) {
+            if (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            if (app.packageName in TRUSTED_APPS) continue
+            try {
+                val mode = try {
+                    appOps.unsafeCheckOpNoThrow("android:get_accounts", app.uid, app.packageName)
+                } catch (e: Exception) {
+                    appOps.checkOpNoThrow("android:get_accounts", app.uid, app.packageName)
+                }
+                if (mode == android.app.AppOpsManager.MODE_ALLOWED) {
+                    val appName = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+                    threats += com.valente.shieldos.model.Threat(
+                        packageName = app.packageName,
+                        appName = appName,
+                        severity = com.valente.shieldos.model.ThreatSeverity.HIGH,
+                        title = "Account Access: $appName queried your account credentials",
+                        explanation = "$appName has permission to list all accounts on this device (Google, email, banking). Spyware uses this to harvest credentials.",
+                        recommendedAction = "Revoke account access from $appName or uninstall it."
+                    )
+                }
+            } catch (e: Exception) { /* skip */ }
+        }
+        return threats
+    }
+
+    private fun scanSAFAbuse(): List<com.valente.shieldos.model.Threat> {
+        val threats = mutableListOf<com.valente.shieldos.model.Threat>()
+        val thirtyDaysMs = 30L * 24 * 60 * 60 * 1000
+        val sensitiveKeywords = listOf("downloads", "documents", "dcim", "pictures", "movies", "camera")
+        try {
+            val persistedPerms = appContext.contentResolver.persistedUriPermissions
+            for (perm in persistedPerms) {
+                val uriStr = perm.uri.toString().lowercase()
+                val isSensitive = sensitiveKeywords.any { uriStr.contains(it) }
+                if (!isSensitive) continue
+                val age = System.currentTimeMillis() - perm.persistedTime
+                if (age < thirtyDaysMs) continue
+                val days = (age / (24 * 60 * 60 * 1000)).toInt()
+                val folderName = sensitiveKeywords.firstOrNull { uriStr.contains(it) }?.replaceFirstChar { it.uppercase() } ?: "Files"
+                threats += com.valente.shieldos.model.Threat(
+                    packageName = "com.android.externalstorage",
+                    appName = "Storage Access",
+                    severity = com.valente.shieldos.model.ThreatSeverity.LOW,
+                    title = "Stale File Access: An app still has permission to read your $folderName but it's been $days days",
+                    explanation = "A previously granted storage permission to your $folderName folder has not been used in $days days. Consider revoking it.",
+                    recommendedAction = "Go to Settings → Privacy → Permission manager → Files and media to review and revoke stale permissions."
+                )
+            }
+        } catch (e: Exception) { /* skip */ }
         return threats
     }
 

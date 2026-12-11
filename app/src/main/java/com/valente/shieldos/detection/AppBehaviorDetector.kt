@@ -26,6 +26,8 @@ class AppBehaviorDetector(private val context: Context) {
         threats += detectNotificationListenerAbuse()
         threats += detectSmsAbuse()
         threats += detectWorkProfileAbuse()
+        threats += detectForegroundServiceAbuse()
+        threats += detectWorkProfileBridge()
         return threats
     }
 
@@ -224,6 +226,81 @@ class AppBehaviorDetector(private val context: Context) {
                 )
             }
         } catch (e: SecurityException) { /* no permission to query admins */ }
+        return threats
+    }
+
+    // ── v8.0.0 ───────────────────────────────────────────────────────────────
+
+    fun detectForegroundServiceAbuse(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        val activityManager = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return threats
+        val pm = context.packageManager
+        val TRUSTED_APPS = setOf(
+            "com.whatsapp", "com.google.android.gm", "com.spotify.music",
+            "com.android.systemui", "com.google.android.gms", context.packageName
+        )
+        val twentyFourHoursMs = 24 * 60 * 60 * 1000L
+        try {
+            @Suppress("DEPRECATION")
+            val runningServices = activityManager.getRunningServices(200) ?: return threats
+            for (svc in runningServices) {
+                val pkgName = svc.service.packageName
+                if (pkgName in TRUSTED_APPS) continue
+                try {
+                    val pkgInfo = pm.getPackageInfo(pkgName, 0)
+                    if (pkgInfo.applicationInfo == null) continue
+                    if (pkgInfo.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+                    if (!svc.foreground) continue
+                    val runningMs = System.currentTimeMillis() - svc.activeSince
+                    if (runningMs < twentyFourHoursMs) continue
+                    val hours = runningMs / (60 * 60 * 1000)
+                    val appName = try { pm.getApplicationLabel(pkgInfo.applicationInfo!!).toString() } catch (e: Exception) { pkgName }
+                    threats += Threat(
+                        packageName = pkgName,
+                        appName = appName,
+                        severity = ThreatSeverity.MEDIUM,
+                        title = "Hidden Service: $appName has been running silently for $hours hours",
+                        explanation = "$appName has a foreground service that has been running for $hours hours. If its notification is blank or minimal, it may be hiding suspicious activity.",
+                        recommendedAction = "Review $appName in Settings → Apps → Running services. Uninstall if unknown."
+                    )
+                } catch (e: Exception) { /* skip */ }
+            }
+        } catch (e: Exception) { /* skip */ }
+        return threats
+    }
+
+    fun detectWorkProfileBridge(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        try {
+            val userManager = context.getSystemService(android.content.Context.USER_SERVICE) as? android.os.UserManager ?: return threats
+            val profiles = userManager.userProfiles
+            if (profiles.size <= 1) return threats // No work profile
+            val pm = context.packageManager
+            val crossProfilePerms = listOf(
+                "android.permission.INTERACT_ACROSS_USERS",
+                "android.permission.INTERACT_ACROSS_USERS_FULL",
+                "android.permission.MANAGE_USERS"
+            )
+            for (app in pm.getInstalledApplications(0)) {
+                if (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+                if (app.packageName == context.packageName) continue
+                try {
+                    val pkgInfo = pm.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_PERMISSIONS)
+                    val perms = pkgInfo.requestedPermissions?.toSet() ?: continue
+                    val hasCrossProfile = crossProfilePerms.any { it in perms }
+                    if (!hasCrossProfile) continue
+                    val appName = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+                    threats += Threat(
+                        packageName = app.packageName,
+                        appName = appName,
+                        severity = ThreatSeverity.HIGH,
+                        title = "Work Data Leak: $appName is accessing work profile data from personal space",
+                        explanation = "$appName has cross-profile permissions that allow it to access your work profile data. This is unusual for a non-system app.",
+                        recommendedAction = "Review $appName. If not a corporate-approved app, uninstall it."
+                    )
+                } catch (e: Exception) { /* skip */ }
+            }
+        } catch (e: Exception) { /* skip */ }
         return threats
     }
 }

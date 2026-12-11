@@ -89,6 +89,9 @@ class ThreatScanner(
         threats += safeScan { scanIntentHijacking() }
         threats += safeScan { scanContentProviders() }
 
+        // 7. v8.0.0 scans
+        threats += safeScan { scanPackageEnumeration() }
+
         return threats.distinctBy { it.packageName + it.title }
     }
 
@@ -579,6 +582,32 @@ class ThreatScanner(
                     recommendedAction = "Report to the app developer or uninstall if data exposure is unacceptable."
                 )
             }
+        }
+        return threats
+    }
+
+    // ── v8.0.0: Package Enumeration Scanner ─────────────────────────────────
+
+    private fun scanPackageEnumeration(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        val pm = context.packageManager
+        for (app in pm.getInstalledApplications(0)) {
+            if (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            if (app.packageName in TRUSTED_APPS) continue
+            try {
+                val pkgInfo = pm.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS)
+                val perms = pkgInfo.requestedPermissions?.toSet() ?: continue
+                if ("android.permission.QUERY_ALL_PACKAGES" !in perms) continue
+                val appName = try { pm.getApplicationLabel(app).toString() } catch (e: Exception) { app.packageName }
+                threats += Threat(
+                    packageName = app.packageName,
+                    appName = appName,
+                    severity = ThreatSeverity.MEDIUM,
+                    title = "Privacy Risk: $appName scans all installed apps (possible fingerprinting)",
+                    explanation = "$appName requests QUERY_ALL_PACKAGES permission, allowing it to see every app installed on your device. This is used for device fingerprinting and profiling.",
+                    recommendedAction = "Unless $appName is a security or utility app that genuinely needs this, consider uninstalling it."
+                )
+            } catch (e: Exception) { /* skip */ }
         }
         return threats
     }
