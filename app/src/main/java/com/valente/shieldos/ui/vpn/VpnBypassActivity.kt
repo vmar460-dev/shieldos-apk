@@ -1,13 +1,17 @@
 package com.valente.shieldos.ui.vpn
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.VpnService
 import android.os.Bundle
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.valente.shieldos.databinding.ActivityVpnBypassBinding
+import com.valente.shieldos.network.NetworkMonitorService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,5 +101,23 @@ class VpnBypassActivity : AppCompatActivity() {
     override fun onSupportNavigateUp(): Boolean {
         onBackPressedDispatcher.onBackPressed()
         return true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Restart VPN if it was running so bypass list takes effect immediately
+        val prefs2 = getSharedPreferences("shield_prefs", Context.MODE_PRIVATE)
+        if (prefs2.getBoolean("vpn_monitor_enabled", false)) {
+            val prepare = VpnService.prepare(this)
+            if (prepare == null) {
+                // VPN permission already granted — restart service
+                stopService(Intent(this, NetworkMonitorService::class.java))
+                val start = Intent(this, NetworkMonitorService::class.java).apply {
+                    action = NetworkMonitorService.ACTION_START
+                }
+                startForegroundService(start)
+                Toast.makeText(this, "VPN restarted — bypass list applied", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }
