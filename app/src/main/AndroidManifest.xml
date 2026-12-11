@@ -81,6 +81,12 @@
             android:exported="false"
             android:label="@string/settings_title" />
 
+        <!-- VPN Bypass app selector -->
+        <activity
+            android:name=".ui.vpn.VpnBypassActivity"
+            android:exported="false"
+            android:label="App VPN Bypass" />
+
         <!-- Foreground service -->
         <service
             android:name=".service.ShieldService"

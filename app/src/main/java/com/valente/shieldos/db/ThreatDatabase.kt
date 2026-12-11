@@ -7,6 +7,8 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.valente.shieldos.detection.MalwareSignatures
+import com.valente.shieldos.db.BlockedQueryEntity
+import com.valente.shieldos.db.BlockedQueryDao
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -17,9 +19,10 @@ import kotlinx.coroutines.launch
         SignatureEntity::class,
         NetworkEventEntity::class,
         AccessLogEntity::class,
-        RiskSnapshotEntity::class
+        RiskSnapshotEntity::class,
+        BlockedQueryEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class ThreatDatabase : RoomDatabase() {
@@ -29,6 +32,7 @@ abstract class ThreatDatabase : RoomDatabase() {
     abstract fun networkEventDao(): NetworkEventDao
     abstract fun accessLogDao(): AccessLogDao
     abstract fun riskSnapshotDao(): RiskSnapshotDao
+    abstract fun blockedQueryDao(): BlockedQueryDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -42,6 +46,12 @@ abstract class ThreatDatabase : RoomDatabase() {
                 database.execSQL("CREATE TABLE IF NOT EXISTS `network_events` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `appPackage` TEXT NOT NULL, `appName` TEXT NOT NULL, `destIp` TEXT NOT NULL, `destPort` INTEGER NOT NULL, `protocol` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `flagged` INTEGER NOT NULL DEFAULT 0)")
                 database.execSQL("CREATE TABLE IF NOT EXISTS `access_logs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `appPackage` TEXT NOT NULL, `appName` TEXT NOT NULL, `opType` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `isBackground` INTEGER NOT NULL DEFAULT 0)")
                 database.execSQL("CREATE TABLE IF NOT EXISTS `risk_snapshots` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `riskScore` INTEGER NOT NULL, `activeThreats` INTEGER NOT NULL, `acknowledgedThreats` INTEGER NOT NULL)")
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS `blocked_queries` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `domain` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `appPackage` TEXT NOT NULL)")
             }
         }
 
@@ -66,7 +76,7 @@ abstract class ThreatDatabase : RoomDatabase() {
                             }
                         }
                     })
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                 INSTANCE = instance
                 // Pre-populate immediately if first time

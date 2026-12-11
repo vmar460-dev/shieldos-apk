@@ -2,6 +2,7 @@ package com.valente.shieldos.network
 
 import android.app.Notification
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.VpnService
@@ -11,26 +12,32 @@ import androidx.core.app.NotificationCompat
 import com.valente.shieldos.MainActivity
 import com.valente.shieldos.R
 import com.valente.shieldos.ShieldOSApplication
+import com.valente.shieldos.db.BlockedQueryEntity
 import com.valente.shieldos.db.NetworkEventEntity
+import com.valente.shieldos.detection.AdBlockList
 import com.valente.shieldos.detection.ThreatIntelligence
+import com.valente.shieldos.ui.vpn.VpnBypassActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import java.net.InetAddress
-import java.net.InetSocketAddress
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Local VPN service that intercepts traffic to monitor connections.
- * Uses a tun interface; no traffic is forwarded to an external server —
- * all processing is local.
- *
- * Android 12+ requires declaring the foreground service type.
+ * v2.3.0: Kill switch, Encrypted DNS (DoH), Ad/Tracker blocking, Per-app bypass.
  */
 class NetworkMonitorService : VpnService() {
 
@@ -39,19 +46,34 @@ class NetworkMonitorService : VpnService() {
     private var monitorThread: Thread? = null
     private val blockedPackages = mutableSetOf<String>()
 
-    // v2.0 connection log (only touched from the monitor thread, except ioScope)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lastLogged = HashMap<String, Long>()
     private val uidAppCache = HashMap<Int, Pair<String, String>>()
+
+    private val dohClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
 
     companion object {
         const val ACTION_START = "com.valente.shieldos.START_VPN"
         const val ACTION_STOP = "com.valente.shieldos.STOP_VPN"
         private const val NOTIFICATION_ID = 1002
+        private const val NOTIFICATION_ID_KILLSWITCH = 1003
         private const val LOG_THROTTLE_MS = 60_000L
         private const val EVENT_RETENTION_MS = 7L * 24 * 60 * 60 * 1000
+        private const val RECONNECT_DELAY_MS = 5_000L
+        private const val MAX_RECONNECT_ATTEMPTS = 20
         private val UNKNOWN_APP = "unknown" to "Unknown App"
+
+        private const val DOH_CLOUDFLARE = "https://1.1.1.1/dns-query"
+        private const val DOH_QUAD9 = "https://dns.quad9.net/dns-query"
+        private const val DOH_NEXTDNS = "https://dns.nextdns.io/dns-query"
     }
+
+    private val prefs by lazy { getSharedPreferences("shield_prefs", Context.MODE_PRIVATE) }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return when (intent?.action) {
@@ -66,10 +88,30 @@ class NetworkMonitorService : VpnService() {
         }
     }
 
+    private fun getDohEndpoint(): String {
+        return when (prefs.getString("dns_provider", "cloudflare")) {
+            "quad9" -> DOH_QUAD9
+            "nextdns" -> DOH_NEXTDNS
+            "custom" -> prefs.getString("dns_custom_url", DOH_CLOUDFLARE) ?: DOH_CLOUDFLARE
+            else -> DOH_CLOUDFLARE
+        }
+    }
+
+    private fun getBypassList(): List<String> {
+        val json = prefs.getString(VpnBypassActivity.PREF_BYPASS_LIST, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            (0 until arr.length()).map { arr.getString(it) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
     private fun startVpn() {
         if (isRunning.get()) return
 
-        // Build the VPN interface
+        val killSwitchEnabled = prefs.getBoolean("kill_switch_enabled", false)
+
         val builder = Builder()
             .setSession("ShieldOS Monitor")
             .addAddress("10.0.0.2", 32)
@@ -77,8 +119,12 @@ class NetworkMonitorService : VpnService() {
             .addRoute("0.0.0.0", 0)
             .setMtu(1500)
 
-        // Exclude blocked packages from VPN on API 21+
-        for (pkg in blockedPackages) {
+        if (killSwitchEnabled) {
+            try { builder.setBlocking(true) } catch (e: Exception) { /* ignore */ }
+        }
+
+        // Apply per-app bypass list from prefs
+        for (pkg in getBypassList()) {
             try { builder.addDisallowedApplication(pkg) } catch (e: Exception) { /* ignore */ }
         }
 
@@ -100,9 +146,7 @@ class NetworkMonitorService : VpnService() {
             }
         } catch (e: Exception) { /* ignore */ }
 
-        monitorThread = Thread {
-            runMonitorLoop()
-        }.also { it.start() }
+        monitorThread = Thread { runMonitorLoop() }.also { it.start() }
     }
 
     private fun stopVpn() {
@@ -110,7 +154,8 @@ class NetworkMonitorService : VpnService() {
         monitorThread?.interrupt()
         vpnInterface?.close()
         vpnInterface = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (e: Exception) { /* ignore */ }
+        dismissKillSwitchNotification()
         stopSelf()
     }
 
@@ -119,6 +164,10 @@ class NetworkMonitorService : VpnService() {
         val inputStream = FileInputStream(pfd.fileDescriptor)
         val outputStream = FileOutputStream(pfd.fileDescriptor)
         val buffer = ByteBuffer.allocate(32767)
+        val dohEndpoint = getDohEndpoint()
+        val adBlockEnabled = prefs.getBoolean("ad_block_enabled", true)
+        val dnsProvider = prefs.getString("dns_provider", "cloudflare") ?: "cloudflare"
+        val useDoh = dnsProvider != "system"
 
         while (isRunning.get() && !Thread.currentThread().isInterrupted) {
             try {
@@ -127,13 +176,10 @@ class NetworkMonitorService : VpnService() {
                 if (length <= 0) continue
                 buffer.limit(length)
 
-                // Inspect packet header (IPv4: byte 0 upper nibble = 4)
                 val version = (buffer.get(0).toInt() shr 4) and 0xF
                 if (version == 4) {
                     val protocol = buffer.get(9).toInt() and 0xFF
-                    // TCP=6, UDP=17
                     if (protocol == 6 || protocol == 17) {
-                        // Extract dest IP (bytes 16-19)
                         val destIp = "%d.%d.%d.%d".format(
                             buffer.get(16).toInt() and 0xFF,
                             buffer.get(17).toInt() and 0xFF,
@@ -141,10 +187,29 @@ class NetworkMonitorService : VpnService() {
                             buffer.get(19).toInt() and 0xFF
                         )
                         VpnMonitor.recordConnection(destIp, protocol)
+
+                        // Intercept DNS: UDP packets to port 53
+                        if (protocol == 17) {
+                            val ipHeaderLen = (buffer.get(0).toInt() and 0x0F) * 4
+                            if (length >= ipHeaderLen + 4) {
+                                val destPort = ((buffer.get(ipHeaderLen + 2).toInt() and 0xFF) shl 8) or
+                                    (buffer.get(ipHeaderLen + 3).toInt() and 0xFF)
+                                if (destPort == 53) {
+                                    val dnsPayloadOffset = ipHeaderLen + 8 // 8-byte UDP header
+                                    if (length > dnsPayloadOffset) {
+                                        val dnsPayload = buffer.array().copyOfRange(dnsPayloadOffset, length)
+                                        val handled = handleDnsPacket(
+                                            dnsPayload, outputStream, buffer.array(), length,
+                                            ipHeaderLen, dnsPayloadOffset, adBlockEnabled, useDoh, dohEndpoint
+                                        )
+                                        if (handled) continue
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
-                // Log the connection (best-effort); packets to user-blocked IPs are dropped
                 val blocked = try {
                     recordNetworkEvent(buffer, length)
                 } catch (e: Exception) {
@@ -152,20 +217,209 @@ class NetworkMonitorService : VpnService() {
                 }
                 if (blocked) continue
 
-                // Forward packet unchanged (monitor-only mode)
                 outputStream.write(buffer.array(), 0, length)
             } catch (e: InterruptedException) {
                 break
             } catch (e: Exception) {
                 if (!isRunning.get()) break
+                // Check if kill switch should block internet and try to reconnect
+                val killSwitchOn = prefs.getBoolean("kill_switch_enabled", false)
+                if (killSwitchOn) {
+                    showKillSwitchNotification()
+                    reconnectWithKillSwitch()
+                    break
+                }
             }
         }
     }
 
-    /**
-     * Best-effort IPv4 parsing. Stores one network_events row per destination
-     * (ip:port:protocol) per minute. Returns true if the destination is user-blocked.
-     */
+    private fun handleDnsPacket(
+        dnsPayload: ByteArray,
+        outputStream: FileOutputStream,
+        rawPacket: ByteArray,
+        packetLen: Int,
+        ipHeaderLen: Int,
+        dnsPayloadOffset: Int,
+        adBlockEnabled: Boolean,
+        useDoh: Boolean,
+        dohEndpoint: String
+    ): Boolean {
+        val domain = parseDnsQueryDomain(dnsPayload) ?: return false
+
+        if (adBlockEnabled && AdBlockList.isBlocked(domain)) {
+            val nxResponse = craftNxdomainResponse(dnsPayload)
+            writeUdpResponse(outputStream, rawPacket, ipHeaderLen, nxResponse)
+            ioScope.launch {
+                try {
+                    val app = applicationContext as ShieldOSApplication
+                    app.database.blockedQueryDao().insert(BlockedQueryEntity(domain = domain))
+                } catch (e: Exception) { /* ignore */ }
+            }
+            return true
+        }
+
+        if (useDoh) {
+            val dohResponse = try {
+                resolveDoh(dnsPayload, dohEndpoint)
+            } catch (e: Exception) {
+                null
+            }
+            if (dohResponse != null) {
+                writeUdpResponse(outputStream, rawPacket, ipHeaderLen, dohResponse)
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private fun parseDnsQueryDomain(dnsPayload: ByteArray): String? {
+        if (dnsPayload.size < 12) return null
+        var idx = 12
+        val sb = StringBuilder()
+        while (idx < dnsPayload.size) {
+            val len = dnsPayload[idx].toInt() and 0xFF
+            if (len == 0) break
+            if (idx + 1 + len > dnsPayload.size) return null
+            if (sb.isNotEmpty()) sb.append('.')
+            sb.append(String(dnsPayload, idx + 1, len, Charsets.US_ASCII))
+            idx += 1 + len
+        }
+        return if (sb.isEmpty()) null else sb.toString().lowercase()
+    }
+
+    private fun craftNxdomainResponse(query: ByteArray): ByteArray {
+        if (query.size < 12) return query
+        val response = query.copyOf()
+        response[2] = (response[2].toInt() or 0x80).toByte()          // QR = 1 (response)
+        response[3] = ((response[3].toInt() and 0xF0) or 0x03).toByte() // RCODE = 3 (NXDOMAIN)
+        response[6] = 0; response[7] = 0   // ANCOUNT = 0
+        response[8] = 0; response[9] = 0   // NSCOUNT = 0
+        response[10] = 0; response[11] = 0 // ARCOUNT = 0
+        return response
+    }
+
+    private fun writeUdpResponse(
+        outputStream: FileOutputStream,
+        originalPacket: ByteArray,
+        ipHeaderLen: Int,
+        dnsResponsePayload: ByteArray
+    ) {
+        try {
+            val udpLen = 8 + dnsResponsePayload.size
+            val totalLen = ipHeaderLen + udpLen
+            val packet = ByteArray(totalLen)
+
+            // Copy IP header from original, then patch it
+            System.arraycopy(originalPacket, 0, packet, 0, ipHeaderLen)
+            packet[2] = ((totalLen shr 8) and 0xFF).toByte()
+            packet[3] = (totalLen and 0xFF).toByte()
+            // Swap src/dest IP
+            System.arraycopy(originalPacket, 12, packet, 16, 4)
+            System.arraycopy(originalPacket, 16, packet, 12, 4)
+            packet[10] = 0; packet[11] = 0 // Clear IP checksum
+
+            // UDP header: swap ports
+            packet[ipHeaderLen + 0] = originalPacket[ipHeaderLen + 2]
+            packet[ipHeaderLen + 1] = originalPacket[ipHeaderLen + 3]
+            packet[ipHeaderLen + 2] = originalPacket[ipHeaderLen + 0]
+            packet[ipHeaderLen + 3] = originalPacket[ipHeaderLen + 1]
+            packet[ipHeaderLen + 4] = ((udpLen shr 8) and 0xFF).toByte()
+            packet[ipHeaderLen + 5] = (udpLen and 0xFF).toByte()
+            packet[ipHeaderLen + 6] = 0
+            packet[ipHeaderLen + 7] = 0
+
+            System.arraycopy(dnsResponsePayload, 0, packet, ipHeaderLen + 8, dnsResponsePayload.size)
+            outputStream.write(packet)
+        } catch (e: Exception) { /* ignore — original packet will be forwarded */ }
+    }
+
+    private fun resolveDoh(dnsQueryBytes: ByteArray, dohEndpoint: String): ByteArray? {
+        val requestBody = dnsQueryBytes.toRequestBody("application/dns-message".toMediaType())
+        val request = Request.Builder()
+            .url(dohEndpoint)
+            .post(requestBody)
+            .header("Accept", "application/dns-message")
+            .build()
+        return dohClient.newCall(request).execute().use { response ->
+            if (response.isSuccessful) response.body?.bytes() else null
+        }
+    }
+
+    private fun reconnectWithKillSwitch() {
+        Thread {
+            var attempts = 0
+            while (isRunning.get() && attempts < MAX_RECONNECT_ATTEMPTS) {
+                attempts++
+                try { Thread.sleep(RECONNECT_DELAY_MS) } catch (e: InterruptedException) { break }
+                if (!isRunning.get()) break
+                try {
+                    val killSwitchEnabled = prefs.getBoolean("kill_switch_enabled", false)
+                    val builder = Builder()
+                        .setSession("ShieldOS Monitor")
+                        .addAddress("10.0.0.2", 32)
+                        .addDnsServer("8.8.8.8")
+                        .addRoute("0.0.0.0", 0)
+                        .setMtu(1500)
+
+                    if (killSwitchEnabled) {
+                        try { builder.setBlocking(true) } catch (e: Exception) { /* ignore */ }
+                    }
+                    for (pkg in getBypassList()) {
+                        try { builder.addDisallowedApplication(pkg) } catch (e: Exception) { /* ignore */ }
+                    }
+                    try { builder.addDisallowedApplication(packageName) } catch (e: Exception) { /* ignore */ }
+
+                    val newInterface = builder.establish()
+                    if (newInterface != null) {
+                        vpnInterface?.close()
+                        vpnInterface = newInterface
+                        dismissKillSwitchNotification()
+                        startForeground(NOTIFICATION_ID, buildNotification())
+                        monitorThread = Thread { runMonitorLoop() }.also { it.start() }
+                        return@Thread
+                    }
+                } catch (e: Exception) {
+                    // Try again after delay
+                }
+            }
+            // Max attempts reached
+            if (isRunning.get()) {
+                isRunning.set(false)
+                try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (e: Exception) { /* ignore */ }
+                dismissKillSwitchNotification()
+                stopSelf()
+            }
+        }.start()
+    }
+
+    private fun showKillSwitchNotification() {
+        try {
+            val openIntent = PendingIntent.getActivity(
+                this, 1,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notification = NotificationCompat.Builder(this, ShieldOSApplication.CHANNEL_SERVICE)
+                .setContentTitle("Kill Switch Active — Internet Blocked")
+                .setContentText("VPN dropped. Reconnecting… All internet is blocked until VPN is restored.")
+                .setSmallIcon(R.drawable.ic_shield)
+                .setContentIntent(openIntent)
+                .setOngoing(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build()
+            val nm = getSystemService(android.app.NotificationManager::class.java)
+            nm?.notify(NOTIFICATION_ID_KILLSWITCH, notification)
+        } catch (e: Exception) { /* ignore */ }
+    }
+
+    private fun dismissKillSwitchNotification() {
+        try {
+            val nm = getSystemService(android.app.NotificationManager::class.java)
+            nm?.cancel(NOTIFICATION_ID_KILLSWITCH)
+        } catch (e: Exception) { /* ignore */ }
+    }
+
     private fun recordNetworkEvent(buffer: ByteBuffer, length: Int): Boolean {
         if (length < 20 || ((buffer.get(0).toInt() and 0xF0) shr 4) != 4) return false
 
@@ -185,7 +439,6 @@ class NetworkMonitorService : VpnService() {
 
         val blocked = ThreatIntelligence.isBlockedIp(destIp)
 
-        // Throttle: a busy connection would otherwise write thousands of rows
         val now = System.currentTimeMillis()
         val key = "$destIp:$destPort:$protoStr"
         val last = lastLogged[key]
@@ -216,7 +469,6 @@ class NetworkMonitorService : VpnService() {
         return blocked
     }
 
-    /** Maps a connection to the app that owns it (Android 10+); "unknown" otherwise. */
     private fun resolveOwner(
         protocol: Int, srcIp: ByteArray, srcPort: Int, destIp: ByteArray, destPort: Int
     ): Pair<String, String> {
@@ -255,8 +507,8 @@ class NetworkMonitorService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, ShieldOSApplication.CHANNEL_SERVICE)
-            .setContentTitle("Network Monitor Active")
-            .setContentText("Monitoring app connections")
+            .setContentTitle("Templar Shield VPN Active")
+            .setContentText("Monitoring connections, blocking trackers")
             .setSmallIcon(R.drawable.ic_network)
             .setContentIntent(openIntent)
             .setOngoing(true)
@@ -267,6 +519,7 @@ class NetworkMonitorService : VpnService() {
     override fun onDestroy() {
         stopVpn()
         try { ioScope.cancel() } catch (e: Exception) { /* ignore */ }
+        try { dohClient.dispatcher.executorService.shutdown() } catch (e: Exception) { /* ignore */ }
         super.onDestroy()
     }
 }

@@ -94,6 +94,26 @@ class NetworkFragment : Fragment() {
                 }
             }
         }
+        // Ad/tracker blocked count — refresh every time fragment is STARTED
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                try {
+                    val app = requireContext().applicationContext as ShieldOSApplication
+                    val startOfDay = run {
+                        val cal = java.util.Calendar.getInstance()
+                        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                        cal.set(java.util.Calendar.MINUTE, 0)
+                        cal.set(java.util.Calendar.SECOND, 0)
+                        cal.set(java.util.Calendar.MILLISECOND, 0)
+                        cal.timeInMillis
+                    }
+                    val count = app.database.blockedQueryDao().countToday(startOfDay)
+                    _binding?.tvAdBlockStats?.text = "Ad & Tracker Shield: $count blocked today"
+                } catch (e: Exception) {
+                    _binding?.tvAdBlockStats?.text = "Ad & Tracker Shield: Enable VPN to start blocking"
+                }
+            }
+        }
         binding.btnRefresh.setOnClickListener {
             // Only prompt for Bluetooth access on an explicit user action
             if (needsBluetoothPermission()) {

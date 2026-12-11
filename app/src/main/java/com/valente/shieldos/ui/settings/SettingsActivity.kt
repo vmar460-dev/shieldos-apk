@@ -8,10 +8,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Bundle
+import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import com.valente.shieldos.ShieldDeviceAdminReceiver
@@ -22,12 +23,21 @@ import com.valente.shieldos.network.NetworkMonitorService
 import com.valente.shieldos.service.LocalAIBotService
 import com.valente.shieldos.service.ScanWorker
 import com.valente.shieldos.ui.signatures.SignatureImportActivity
+import com.valente.shieldos.ui.vpn.VpnBypassActivity
 
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var modeManager: ModeManager
     private var isLoadingSettings = false  // prevents listener loop during loadCurrentSettings()
+
+    private val DNS_OPTIONS = listOf(
+        "Cloudflare (1.1.1.1)",
+        "Quad9 (9.9.9.9)",
+        "NextDNS",
+        "Custom"
+    )
+    private val DNS_KEYS = listOf("cloudflare", "quad9", "nextdns", "custom")
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -36,10 +46,8 @@ class SettingsActivity : AppCompatActivity() {
         // Re-check with VpnService.prepare() — null means permission was granted.
         val stillNeedsPermission = VpnService.prepare(this)
         if (stillNeedsPermission == null) {
-            // Permission granted — start VPN
             startVpnService()
         } else {
-            // Still denied
             binding.switchVpnMonitor.isChecked = false
             modeManager.setVpnMonitorEnabled(false)
             androidx.appcompat.app.AlertDialog.Builder(this)
@@ -71,9 +79,16 @@ class SettingsActivity : AppCompatActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
         modeManager = ModeManager(this)
+        setupDnsSpinner()
         loadCurrentSettings()
         setupListeners()
         setupV2Listeners()
+        setupV3Listeners()
+    }
+
+    private fun setupDnsSpinner() {
+        val adapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, DNS_OPTIONS)
+        binding.spinnerDnsProvider.setAdapter(adapter)
     }
 
     private fun loadCurrentSettings() {
@@ -90,6 +105,17 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.switchAiBot.isChecked = prefs.getBoolean("ai_bot_enabled", true)
         binding.etPanicContact.setText(prefs.getString("panic_contact", ""))
+
+        // v2.3.0 new settings
+        binding.switchKillSwitch.isChecked = prefs.getBoolean("kill_switch_enabled", false)
+        binding.switchAdBlock.isChecked = prefs.getBoolean("ad_block_enabled", true)
+
+        val dnsKey = prefs.getString("dns_provider", "cloudflare") ?: "cloudflare"
+        val dnsIdx = DNS_KEYS.indexOf(dnsKey).takeIf { it >= 0 } ?: 0
+        binding.spinnerDnsProvider.setText(DNS_OPTIONS[dnsIdx], false)
+        binding.layoutCustomDns.visibility = if (dnsKey == "custom") View.VISIBLE else View.GONE
+        binding.etCustomDnsUrl.setText(prefs.getString("dns_custom_url", ""))
+
         isLoadingSettings = false
     }
 
@@ -118,7 +144,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchVpnMonitor.setOnCheckedChangeListener { _, isChecked ->
             if (isLoadingSettings) return@setOnCheckedChangeListener
             if (isChecked) {
-                // Check if another VPN (e.g. Mullvad) is already active
                 val cm = getSystemService(android.net.ConnectivityManager::class.java)
                 val activeNetwork = cm?.activeNetwork
                 val hasVpn = cm?.getNetworkCapabilities(activeNetwork)
@@ -134,7 +159,6 @@ class SettingsActivity : AppCompatActivity() {
                     return@setOnCheckedChangeListener
                 }
 
-                // No other VPN — explain what's about to happen before the system dialog
                 androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle("Network Monitor")
                     .setMessage("Android will now ask permission to create a VPN connection.\n\nThis VPN stays ONLY on your phone — no data goes to any server. It lets Templar Shield see what your apps are doing on the network.\n\nTap OK on the next screen to allow it.")
@@ -177,7 +201,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.etPanicContact.doAfterTextChanged { text ->
             prefs.edit().putString("panic_contact", text?.toString()?.trim().orEmpty()).apply()
         }
-        // Once a contact has been entered, ask for the SMS permission panic mode needs
         binding.etPanicContact.setOnFocusChangeListener { _, hasFocus ->
             if (!hasFocus) requestSmsPermissionIfNeeded()
         }
@@ -212,11 +235,45 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(this, SignatureImportActivity::class.java))
             } catch (e: Exception) { /* ignore */ }
         }
-        // Export lives on the same screen as import
         binding.btnExportSignatures.setOnClickListener {
             try {
                 startActivity(Intent(this, SignatureImportActivity::class.java))
             } catch (e: Exception) { /* ignore */ }
+        }
+    }
+
+    private fun setupV3Listeners() {
+        // Kill switch
+        binding.switchKillSwitch.setOnCheckedChangeListener { _, isChecked ->
+            if (isLoadingSettings) return@setOnCheckedChangeListener
+            prefs.edit().putBoolean("kill_switch_enabled", isChecked).apply()
+        }
+
+        // Ad/tracker blocking
+        binding.switchAdBlock.setOnCheckedChangeListener { _, isChecked ->
+            if (isLoadingSettings) return@setOnCheckedChangeListener
+            prefs.edit().putBoolean("ad_block_enabled", isChecked).apply()
+        }
+
+        // DNS provider spinner
+        binding.spinnerDnsProvider.setOnItemClickListener { _, _, position, _ ->
+            val key = DNS_KEYS[position]
+            prefs.edit().putString("dns_provider", key).apply()
+            binding.layoutCustomDns.visibility = if (key == "custom") View.VISIBLE else View.GONE
+        }
+
+        // Custom DNS URL
+        binding.etCustomDnsUrl.doAfterTextChanged { text ->
+            prefs.edit().putString("dns_custom_url", text?.toString()?.trim().orEmpty()).apply()
+        }
+
+        // Per-app bypass list
+        binding.btnAppBypassList.setOnClickListener {
+            try {
+                startActivity(Intent(this, VpnBypassActivity::class.java))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Could not open bypass list", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

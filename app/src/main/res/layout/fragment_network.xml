@@ -12,10 +12,37 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="12dp"
+        android:layout_marginBottom="4dp"
         android:text="Network Monitor"
         android:textAppearance="?attr/textAppearanceTitleLarge"
         android:textColor="@color/text_primary" />
+
+    <!-- Ad/Tracker Shield card -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardAdBlockStats"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        app:cardBackgroundColor="@color/background"
+        app:strokeColor="@color/accent_gold"
+        app:strokeWidth="1dp"
+        app:cardCornerRadius="8dp">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:padding="12dp">
+            <TextView
+                android:id="@+id/tvAdBlockStats"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Ad &amp; Tracker Shield: loading…"
+                android:textColor="@color/accent_gold"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 
     <!-- Connected devices section -->
     <LinearLayout

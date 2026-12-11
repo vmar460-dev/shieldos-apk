@@ -12,8 +12,8 @@ android {
         applicationId = "com.valente.shieldos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "2.2.5"
+        versionCode = 17
+        versionName = "2.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -89,6 +89,9 @@ dependencies {
 
     // RecyclerView
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+
+    // OkHttp for DoH (DNS over HTTPS)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // Test
     testImplementation("junit:junit:4.13.2")
