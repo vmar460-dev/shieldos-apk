@@ -1,7 +1,9 @@
 package com.valente.shieldos.detection
 
 import android.content.Context
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.pm.ProviderInfo
 import androidx.preference.PreferenceManager
 import com.valente.shieldos.db.AppSignatureEntity
 import com.valente.shieldos.db.ThreatDatabase
@@ -81,6 +83,11 @@ class ThreatScanner(
             threats += safeScan { scanOverlayRisk() }
         }
         threats += safeScan { scanWebView() }
+
+        // 6. v7.0.0 scans
+        threats += safeScan { scanAccessibilityAbuse() }
+        threats += safeScan { scanIntentHijacking() }
+        threats += safeScan { scanContentProviders() }
 
         return threats.distinctBy { it.packageName + it.title }
     }
@@ -396,6 +403,183 @@ class ThreatScanner(
                 )
             }
         } catch (e: Exception) { /* WebView not found */ }
+        return threats
+    }
+
+    // ── v7.0.0: Rogue Accessibility Service Detector ─────────────────────────
+
+    fun scanAccessibilityAbuse(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        val pm = context.packageManager
+        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE)
+            as? android.view.accessibility.AccessibilityManager ?: return threats
+
+        val knownMalwareFamilies = setOf("cerberus", "alien", "eventbot", "oscorp", "sharkbot")
+        val installedServices = try {
+            am.getInstalledAccessibilityServiceList()
+        } catch (e: Exception) { return threats }
+
+        for (svc in installedServices) {
+            val pkgName = svc.resolveInfo.serviceInfo.packageName ?: continue
+            if (pkgName == context.packageName) continue
+            try {
+                val pkgInfo = pm.getPackageInfo(pkgName, PackageManager.GET_PERMISSIONS)
+                if (pkgInfo.applicationInfo == null) continue
+                if (pkgInfo.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+                if (pkgName in TRUSTED_APPS) continue
+
+                val perms = pkgInfo.requestedPermissions?.toSet() ?: emptySet()
+                val hasInternet = "android.permission.INTERNET" in perms
+                val hasOverlay = "android.permission.SYSTEM_ALERT_WINDOW" in perms
+
+                if (!hasInternet && !hasOverlay) continue
+
+                val appName = try { pm.getApplicationLabel(pkgInfo.applicationInfo!!).toString() } catch (e: Exception) { pkgName }
+                val pkgLower = pkgName.lowercase()
+                val matchedFamily = knownMalwareFamilies.firstOrNull { pkgLower.contains(it) }
+                val extraNote = if (matchedFamily != null) " Matches known malware family: $matchedFamily." else ""
+
+                threats += Threat(
+                    packageName = pkgName,
+                    appName = appName,
+                    severity = ThreatSeverity.HIGH,
+                    title = "Accessibility Abuse: $appName has dangerous accessibility access",
+                    explanation = "$appName has BIND_ACCESSIBILITY_SERVICE" +
+                        (if (hasInternet) " + INTERNET" else "") +
+                        (if (hasOverlay) " + overlay" else "") +
+                        " — a combination used by banking trojans to steal credentials.$extraNote",
+                    recommendedAction = "Revoke accessibility access in Settings → Accessibility. Uninstall if unknown."
+                )
+            } catch (e: Exception) { /* skip */ }
+        }
+        return threats
+    }
+
+    // ── v7.0.0: Deep Link / Intent Hijacking Guard ───────────────────────────
+
+    fun scanIntentHijacking(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        val pm = context.packageManager
+        val sensitiveSchemes = setOf("https", "market", "payment", "geo", "mailto", "tel")
+
+        // Map scheme+host -> list of packages that claim it
+        val schemeClaimers = mutableMapOf<String, MutableList<String>>()
+
+        for (pkg in pm.getInstalledPackages(0)) {
+            if (pkg.applicationInfo == null) continue
+            if (pkg.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            if (pkg.packageName in TRUSTED_APPS) continue
+
+            try {
+                val activities = pm.getPackageInfo(pkg.packageName, PackageManager.GET_ACTIVITIES)
+                    .activities ?: continue
+                for (actInfo in activities) {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                    // Check via IntentFilter list from PackageManager
+                    val resolveInfos = pm.queryIntentActivities(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW).also {
+                            it.addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                        }, PackageManager.MATCH_ALL
+                    )
+                    for (ri in resolveInfos) {
+                        if (ri.activityInfo.packageName != pkg.packageName) continue
+                        // Check if this pkg intercepts sensitive schemes via wildcard
+                        val filters = try {
+                            pm.getPackageInfo(pkg.packageName, PackageManager.GET_ACTIVITIES)
+                        } catch (e: Exception) { null } ?: continue
+                        // We flag if the app claims BROWSABLE with https or payment schemes
+                        // and is not a trusted browser
+                        val appName = try { pm.getApplicationLabel(pkg.applicationInfo!!).toString() } catch (e: Exception) { pkg.packageName }
+                        for (scheme in sensitiveSchemes) {
+                            val key = "$scheme://${pkg.packageName}"
+                            schemeClaimers.getOrPut(key) { mutableListOf() }.add(appName)
+                        }
+                        break
+                    }
+                }
+            } catch (e: Exception) { /* skip */ }
+        }
+
+        // Also scan for explicit deep link intent filters
+        val browseIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+            addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+        }
+        for (scheme in sensitiveSchemes) {
+            browseIntent.data = android.net.Uri.parse("$scheme://example.com")
+            val resolvers = try {
+                pm.queryIntentActivities(browseIntent, PackageManager.MATCH_ALL)
+            } catch (e: Exception) { continue }
+
+            val nonSystem = resolvers.filter { ri ->
+                ri.activityInfo.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 &&
+                    ri.activityInfo.packageName !in TRUSTED_APPS &&
+                    ri.activityInfo.packageName != context.packageName
+            }
+            if (nonSystem.size > 1) {
+                // Multiple apps competing for the same scheme
+                val competing = nonSystem.map {
+                    try { pm.getApplicationLabel(it.activityInfo.applicationInfo).toString() } catch (e: Exception) { it.activityInfo.packageName }
+                }.joinToString(", ")
+                threats += Threat(
+                    packageName = nonSystem.first().activityInfo.packageName,
+                    appName = competing,
+                    severity = ThreatSeverity.MEDIUM,
+                    title = "Intent Hijack Risk: Multiple apps intercept $scheme:// links",
+                    explanation = "These apps all claim to handle $scheme:// deep links: $competing. One may intercept OAuth tokens or payment flows.",
+                    recommendedAction = "Review which apps handle $scheme:// in Settings → Apps → Open by default."
+                )
+            } else if (nonSystem.size == 1) {
+                val ri = nonSystem.first()
+                val pkgName = ri.activityInfo.packageName
+                val appName = try { pm.getApplicationLabel(ri.activityInfo.applicationInfo).toString() } catch (e: Exception) { pkgName }
+                threats += Threat(
+                    packageName = pkgName,
+                    appName = appName,
+                    severity = ThreatSeverity.MEDIUM,
+                    title = "Intent Hijack Risk: $appName intercepts $scheme:// links — may steal OAuth tokens or payments",
+                    explanation = "$appName has registered as a handler for $scheme:// deep links. If unexpected, it may intercept logins, OAuth flows, or payments.",
+                    recommendedAction = "Check Settings → Apps → $appName → Open by default to review which links it handles."
+                )
+            }
+        }
+        return threats.distinctBy { it.packageName + it.title }
+    }
+
+    // ── v7.0.0: Content Provider Leak Scanner ───────────────────────────────
+
+    fun scanContentProviders(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        val pm = context.packageManager
+        val sensitiveAuthorities = listOf("contacts", "sms", "mms", "call_log", "files", "media", "downloads", "telephony")
+
+        for (pkg in pm.getInstalledPackages(PackageManager.GET_PROVIDERS)) {
+            if (pkg.applicationInfo == null) continue
+            if (pkg.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+            if (pkg.packageName in TRUSTED_APPS) continue
+            val providers = pkg.providers ?: continue
+
+            for (provider in providers) {
+                if (!provider.exported) continue
+                // No read or write permission required = open to all apps
+                val noReadPerm = provider.readPermission.isNullOrEmpty()
+                val noWritePerm = provider.writePermission.isNullOrEmpty()
+                if (!noReadPerm && !noWritePerm) continue
+
+                val authority = provider.authority ?: continue
+                val isSensitive = sensitiveAuthorities.any { authority.contains(it, ignoreCase = true) }
+                if (!isSensitive) continue
+
+                val appName = try { pm.getApplicationLabel(pkg.applicationInfo!!).toString() } catch (e: Exception) { pkg.packageName }
+                threats += Threat(
+                    packageName = pkg.packageName,
+                    appName = appName,
+                    severity = ThreatSeverity.HIGH,
+                    title = "Data Leak: $appName exposes content://$authority without access control",
+                    explanation = "$appName exports a content provider (content://$authority) with no read/write permission required. Any app can access this data.",
+                    recommendedAction = "Report to the app developer or uninstall if data exposure is unacceptable."
+                )
+            }
+        }
         return threats
     }
 }

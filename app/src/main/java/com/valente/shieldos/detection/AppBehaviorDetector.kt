@@ -25,6 +25,7 @@ class AppBehaviorDetector(private val context: Context) {
         threats += detectDeviceAdminAbuse()
         threats += detectNotificationListenerAbuse()
         threats += detectSmsAbuse()
+        threats += detectWorkProfileAbuse()
         return threats
     }
 
@@ -166,6 +167,63 @@ class AppBehaviorDetector(private val context: Context) {
                 )
             }
         }
+        return threats
+    }
+
+    // ── v7.0.0: Work Profile Abuse Detector ─────────────────────────────────
+
+    fun detectWorkProfileAbuse(): List<Threat> {
+        val threats = mutableListOf<Threat>()
+        val pm = context.packageManager
+        val dpm = context.getSystemService(DevicePolicyManager::class.java) ?: return threats
+        val userManager = context.getSystemService(android.os.UserManager::class.java) ?: return threats
+
+        try {
+            val activeAdmins = dpm.activeAdmins ?: return threats
+
+            for (adminComponent in activeAdmins) {
+                val pkgName = adminComponent.packageName
+                if (pkgName == context.packageName) continue // skip ourselves
+
+                try {
+                    val pkgInfo = pm.getPackageInfo(pkgName, 0)
+                    if (pkgInfo.applicationInfo == null) continue
+                    if (pkgInfo.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) continue
+
+                    val appName = try { pm.getApplicationLabel(pkgInfo.applicationInfo!!).toString() } catch (e: Exception) { pkgName }
+
+                    // Check if the app has a launcher icon (visible to user)
+                    val launchIntent = pm.getLaunchIntentForPackage(pkgName)
+                    val hasLauncherIcon = launchIntent != null
+
+                    if (!hasLauncherIcon) {
+                        threats += Threat(
+                            packageName = pkgName,
+                            appName = appName,
+                            severity = ThreatSeverity.HIGH,
+                            title = "Hidden Admin: $appName has device admin rights but no visible icon — possible spyware",
+                            explanation = "$appName has Device Administrator rights but no launcher icon, making it invisible to the user. This is a common tactic used by stalkerware and corporate MDM spyware.",
+                            recommendedAction = "Revoke admin rights in Settings → Security → Device Admin Apps, then uninstall."
+                        )
+                    }
+                } catch (e: Exception) { /* skip inaccessible packages */ }
+            }
+
+            // Check for unexpected work profiles
+            val profiles = try { userManager.userProfiles } catch (e: Exception) { emptyList() }
+            if (profiles.size > 1) {
+                // Multiple user profiles present — could indicate MDM or work profile abuse
+                val profileCount = profiles.size - 1 // subtract primary user
+                threats += Threat(
+                    packageName = "android.os.UserManager",
+                    appName = "Work/Secondary Profile",
+                    severity = ThreatSeverity.LOW,
+                    title = "Work Profile Active: $profileCount secondary profile(s) detected",
+                    explanation = "This device has $profileCount active work/secondary profile(s). Work profiles can be used by MDM software to monitor all app activity within the profile.",
+                    recommendedAction = "Review work profiles in Settings → Accounts. Remove any profiles you did not set up."
+                )
+            }
+        } catch (e: SecurityException) { /* no permission to query admins */ }
         return threats
     }
 }

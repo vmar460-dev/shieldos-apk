@@ -12,8 +12,8 @@ android {
         applicationId = "com.valente.shieldos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 29
-        versionName = "6.1.0"
+        versionCode = 30
+        versionName = "7.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -107,6 +107,11 @@ dependencies {
 
     // ViewPager2 (onboarding flow)
     implementation("androidx.viewpager2:viewpager2:1.0.0")
+
+    // Play Integrity API (v7.0.0 — device attestation)
+    implementation("com.google.android.play:integrity:1.3.0")
+    // Task.await() coroutine extension (needed for Play Integrity)
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
 
     // Test
     testImplementation("junit:junit:4.13.2")

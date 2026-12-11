@@ -17,7 +17,13 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.USB_PERMISSION" />
+
+    <!-- v7.0.0: SIM Swap Detection -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
 
     <!-- VPN -->
     <uses-permission android:name="android.permission.BIND_VPN_SERVICE" />
@@ -179,6 +185,21 @@
         </receiver>
         <!-- v6.0.0: Backup Activity -->
         <activity android:name=".ui.backup.BackupActivity" android:exported="false" android:label="Backup &amp; Restore" />
+
+        <!-- v7.0.0: Bluetooth Guard Service -->
+        <service
+            android:name=".service.BluetoothGuardService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- v7.0.0: SIM Guard — receives SIM state changes -->
+        <receiver
+            android:name=".service.SimGuardService$SimStateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SIM_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 
