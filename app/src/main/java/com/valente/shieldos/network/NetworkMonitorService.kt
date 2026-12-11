@@ -157,10 +157,9 @@ class NetworkMonitorService : VpnService() {
             .addDnsServer("8.8.8.8")
             .setMtu(mtu)
 
-        // Use WARP-assigned IP as additional VPN address when WARP tunnel is active
-        val warpPrefs = getSharedPreferences("warp_prefs", Context.MODE_PRIVATE)
-        if (warpPrefs.getBoolean("warp_enabled", false) &&
-            warpPrefs.getBoolean("warp_tunnel_active", false)) {
+        // Use WARP-assigned IP as additional VPN address when WARP tunnel is connected
+        if (WarpManager.currentStatus == WarpManager.WarpStatus.CONNECTED) {
+            val warpPrefs = getSharedPreferences("warp_prefs", Context.MODE_PRIVATE)
             val warpIp = warpPrefs.getString("warp_assigned_ip", null)
             if (!warpIp.isNullOrBlank()) {
                 try { builder.addAddress(warpIp, 32) } catch (e: Exception) { /* ignore */ }
@@ -674,7 +673,8 @@ class NetworkMonitorService : VpnService() {
         val quantumActive = prefs.getBoolean("quantum_resistant_enabled", false)
         val dnsLeakActive = prefs.getBoolean("dns_leak_protection", true)
         val daitaActive = prefs.getBoolean("daita_enabled", false)
-        val features = StringBuilder("Monitoring connections")
+        val warpConnected = WarpManager.currentStatus == WarpManager.WarpStatus.CONNECTED
+        val features = StringBuilder(if (warpConnected) "WARP Active | IP Hidden" else "Monitoring connections")
         if (torEnabled) {
             val torLabel = when {
                 TorManager.isRunning() -> "Tor Connected"

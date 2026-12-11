@@ -1,6 +1,8 @@
 package com.valente.shieldos.ui.vpn
 
 import android.content.Context
+import android.graphics.Color
+import android.net.VpnService
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -8,12 +10,15 @@ import android.widget.EditText
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.valente.shieldos.R
 import com.valente.shieldos.network.WarpManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ServerSelectionActivity : AppCompatActivity() {
 
@@ -45,13 +50,33 @@ class ServerSelectionActivity : AppCompatActivity() {
         switchWarp.isChecked = WarpManager.isEnabled(this)
         updateStatusDisplay()
 
+        // Switch only sets the pref flag; actual tunnel is started/stopped via the button
         switchWarp.setOnCheckedChangeListener { _, isChecked ->
             WarpManager.setEnabled(this, isChecked)
+            if (!isChecked && WarpManager.currentStatus == WarpManager.WarpStatus.CONNECTED) {
+                disconnectWarp()
+            }
             updateStatusDisplay()
         }
 
+        // Connect / Disconnect button
         btnRegisterWarp.setOnClickListener {
-            registerWarp()
+            if (WarpManager.currentStatus == WarpManager.WarpStatus.CONNECTED) {
+                disconnectWarp()
+            } else {
+                // Warn about local VPN pause
+                AlertDialog.Builder(this)
+                    .setTitle("Enable Cloudflare WARP?")
+                    .setMessage(
+                        "⚠️ Enabling WARP will pause local network inspection while active.\n\n" +
+                        "Your traffic will be routed through Cloudflare's servers " +
+                        "(cloudflare.com/application/privacypolicy/).\n\n" +
+                        "Tap Connect to proceed."
+                    )
+                    .setPositiveButton("Connect") { _, _ -> connectWarp() }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
         }
 
         btnApplyCustomConfig.setOnClickListener {
@@ -60,7 +85,6 @@ class ServerSelectionActivity : AppCompatActivity() {
                 Toast.makeText(this, "Please paste a WireGuard config first", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            // Store custom config in prefs
             getSharedPreferences("warp_prefs", Context.MODE_PRIVATE)
                 .edit().putString("custom_wg_config", config).apply()
             Toast.makeText(this, "Custom config saved. Enable WARP to activate.", Toast.LENGTH_LONG).show()
@@ -72,52 +96,126 @@ class ServerSelectionActivity : AppCompatActivity() {
         if (saved != null) etCustomConfig.setText(saved)
     }
 
-    private fun registerWarp() {
-        progressWarp.visibility = View.VISIBLE
-        btnRegisterWarp.isEnabled = false
-        tvWarpStatus.text = "Status: Registering with Cloudflare..."
+    private fun connectWarp() {
+        // Check VPN permission first
+        val vpnIntent = VpnService.prepare(this)
+        if (vpnIntent != null) {
+            Toast.makeText(
+                this,
+                "Grant VPN permission first: enable the ShieldOS VPN monitor in the main screen, then come back to connect WARP.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        setUiBusy(true)
+        tvWarpStatus.text = "⏳ Registering with Cloudflare WARP..."
 
         lifecycleScope.launch {
-            val result = WarpManager.registerAndGetConfig(this@ServerSelectionActivity)
-
-            if (result.isFailure) {
-                progressWarp.visibility = View.GONE
-                btnRegisterWarp.isEnabled = true
-                val e = result.exceptionOrNull()
-                tvWarpStatus.text = "Status: Error — ${e?.message}"
-                Toast.makeText(this@ServerSelectionActivity,
-                    "WARP registration failed: ${e?.message}", Toast.LENGTH_LONG).show()
+            // Step 1: Register
+            val regResult = WarpManager.registerAndGetConfig(this@ServerSelectionActivity)
+            if (regResult.isFailure) {
+                setUiBusy(false)
+                val msg = regResult.exceptionOrNull()?.message ?: "Unknown error"
+                tvWarpStatus.text = "❌ Registration failed"
+                showError("Registration failed — check internet connection\n\n$msg")
                 return@launch
             }
 
-            // Registration succeeded — now start tunnel
-            tvWarpStatus.text = "Status: Starting tunnel..."
+            // Step 2: Start WireGuard tunnel
+            tvWarpStatus.text = "⏳ Starting WireGuard tunnel..."
+            val tunnelResult = WarpManager.startWarpTunnel(this@ServerSelectionActivity)
+            if (tunnelResult.isFailure) {
+                setUiBusy(false)
+                val msg = tunnelResult.exceptionOrNull()?.message ?: "Unknown error"
+                tvWarpStatus.text = "❌ Tunnel failed"
+                showError(
+                    if (msg.contains("not supported", ignoreCase = true) ||
+                        msg.contains("GoBackend", ignoreCase = true)) {
+                        "WireGuard not supported on this device\n\n$msg"
+                    } else {
+                        "Tunnel error: $msg"
+                    }
+                )
+                return@launch
+            }
 
-            WarpManager.startTunnel(this@ServerSelectionActivity)
+            // Step 3: Verify connection — fetch exit IP
+            tvWarpStatus.text = "⏳ Verifying connection..."
+            val exitIp = WarpManager.getCurrentExitIp()
+
+            // Store exit IP for display
+            getSharedPreferences("warp_prefs", Context.MODE_PRIVATE)
+                .edit().putString("warp_exit_ip", exitIp).apply()
+
             switchWarp.isChecked = true
+            setUiBusy(false)
+            updateStatusDisplay()
 
-            tvWarpStatus.text = "Status: Fetching exit IP..."
-            val ip = WarpManager.getCurrentExitIp()
-
-            progressWarp.visibility = View.GONE
-            btnRegisterWarp.isEnabled = true
-            tvWarpStatus.text = "Connected! Exit IP: $ip (Cloudflare)"
-            Toast.makeText(this@ServerSelectionActivity,
-                "Connected! Your IP is now hidden via Cloudflare.", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this@ServerSelectionActivity,
+                "✅ Connected! Your IP: $exitIp\nYou are now protected by Cloudflare WARP",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
+    private fun disconnectWarp() {
+        WarpManager.stopWarpTunnel(this)
+        switchWarp.isChecked = false
+        getSharedPreferences("warp_prefs", Context.MODE_PRIVATE)
+            .edit().remove("warp_exit_ip").apply()
+        updateStatusDisplay()
+        Toast.makeText(this, "WARP disconnected. Local inspection may be resumed.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun setUiBusy(busy: Boolean) {
+        progressWarp.visibility = if (busy) View.VISIBLE else View.GONE
+        btnRegisterWarp.isEnabled = !busy
+        switchWarp.isEnabled = !busy
+    }
+
+    private fun showError(msg: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Connection Error")
+            .setMessage(msg)
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
     private fun updateStatusDisplay() {
-        val enabled = WarpManager.isEnabled(this)
-        val hasConfig = WarpManager.hasCredentials(this)
-        val tunnelActive = getSharedPreferences("warp_prefs", Context.MODE_PRIVATE)
-            .getBoolean("warp_tunnel_active", false)
-        tvWarpStatus.text = when {
-            tunnelActive -> "Connected (tunnel active)"
-            !enabled -> "Status: Disabled"
-            hasConfig -> "Status: Registered but tunnel not started — tap Connect"
-            else -> "Status: Enabled but not registered — tap Connect"
+        val connected = WarpManager.currentStatus == WarpManager.WarpStatus.CONNECTED
+        val tunnelActive = prefs.getBoolean("warp_tunnel_active", false)
+        val exitIp = prefs.getString("warp_exit_ip", null)
+
+        when {
+            connected || tunnelActive -> {
+                // CONNECTED — green
+                tvWarpStatus.setTextColor(Color.parseColor("#2E7D32"))
+                tvWarpStatus.text = if (exitIp != null)
+                    "🟢 Protected by Cloudflare WARP\nExit IP: $exitIp"
+                else
+                    "🟢 Protected by Cloudflare WARP\nTraffic routed via Cloudflare (no-logs policy)"
+                btnRegisterWarp.text = "Disconnect WARP"
+            }
+            WarpManager.currentStatus == WarpManager.WarpStatus.CONNECTING -> {
+                // CONNECTING — yellow
+                tvWarpStatus.setTextColor(Color.parseColor("#F57F17"))
+                tvWarpStatus.text = "🟡 Connecting to Cloudflare..."
+                btnRegisterWarp.text = "Connecting..."
+            }
+            else -> {
+                // DISCONNECTED — gray
+                tvWarpStatus.setTextColor(Color.GRAY)
+                tvWarpStatus.text = "⚫ Disconnected — Tap Connect to hide your IP"
+                btnRegisterWarp.text = "Register & Connect WARP"
+            }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateStatusDisplay()
     }
 
     override fun onSupportNavigateUp(): Boolean {

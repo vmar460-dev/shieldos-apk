@@ -1,7 +1,16 @@
 package com.valente.shieldos.network
 
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
+import android.net.VpnService
+import androidx.core.app.NotificationCompat
+import com.wireguard.android.backend.GoBackend
+import com.wireguard.android.backend.Tunnel
+import com.wireguard.config.Config
+import com.wireguard.config.Peer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -22,6 +31,7 @@ object WarpManager {
     private const val KEY_ASSIGNED_IP = "warp_assigned_ip"
     private const val KEY_PEER_PUBLIC_KEY = "warp_peer_public_key"
     private const val KEY_ENABLED = "warp_enabled"
+    private const val WARP_NOTIF_ID = 2048
 
     enum class WarpStatus { DISABLED, CONNECTING, CONNECTED, ERROR }
 
@@ -32,6 +42,24 @@ object WarpManager {
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
+
+    // ── GoBackend tunnel objects ────────────────────────────────────────────
+
+    private val warpTunnel = object : Tunnel {
+        override fun getName() = "TemplarWarp"
+        override fun onStateChange(newState: Tunnel.State) {
+            currentStatus = when (newState) {
+                Tunnel.State.UP -> WarpStatus.CONNECTED
+                Tunnel.State.DOWN -> WarpStatus.DISABLED
+                else -> WarpStatus.CONNECTING
+            }
+            statusCallback?.invoke(currentStatus, newState.name)
+        }
+    }
+
+    @Volatile private var backend: GoBackend? = null
+
+    // ── Core helpers ────────────────────────────────────────────────────────
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -44,6 +72,8 @@ object WarpManager {
 
     fun hasCredentials(context: Context): Boolean =
         prefs(context).getString(KEY_CLIENT_ID, null) != null
+
+    // ── Registration ────────────────────────────────────────────────────────
 
     suspend fun registerAndGetConfig(context: Context): Result<String> = withContext(Dispatchers.IO) {
         try {
@@ -120,6 +150,127 @@ object WarpManager {
         }
     }
 
+    // ── GoBackend WireGuard tunnel ──────────────────────────────────────────
+
+    /**
+     * Start the actual WireGuard/GoBackend tunnel that routes traffic through
+     * Cloudflare WARP. Stops NetworkMonitorService first (can't share VPN slot).
+     * Call from a coroutine (runs on IO dispatcher internally).
+     */
+    suspend fun startWarpTunnel(context: Context): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val p = prefs(context)
+            val privateKey = p.getString(KEY_PRIVATE_KEY, null)
+                ?: return@withContext Result.failure(Exception("No private key — register first"))
+            val peerPubKey = p.getString(KEY_PEER_PUBLIC_KEY, null)
+                ?: return@withContext Result.failure(Exception("No peer key — register first"))
+            val assignedIp = p.getString(KEY_ASSIGNED_IP, "172.16.0.2") ?: "172.16.0.2"
+
+            // Check VPN permission was granted
+            if (VpnService.prepare(context) != null) {
+                return@withContext Result.failure(
+                    Exception("VPN permission not granted — enable the local VPN monitor first")
+                )
+            }
+
+            // Stop local VPN inspection — WARP takes the VPN slot
+            try {
+                val stopIntent = Intent(context, NetworkMonitorService::class.java)
+                stopIntent.action = NetworkMonitorService.ACTION_STOP
+                context.startService(stopIntent)
+                // Brief pause to let the old interface tear down
+                Thread.sleep(500)
+            } catch (e: Exception) { /* ignore if not running */ }
+
+            currentStatus = WarpStatus.CONNECTING
+            statusCallback?.invoke(currentStatus, "CONNECTING")
+
+            // Build WireGuard config via Builder API
+            val ifaceBuilder = com.wireguard.config.Interface.Builder()
+                .parsePrivateKey(privateKey)
+                .parseAddresses(assignedIp)
+                .parseDnsServers("1.1.1.1")
+
+            val peerBuilder = Peer.Builder()
+                .parsePublicKey(peerPubKey)
+                .parseEndpoint("162.159.192.1:2408")
+                .parseAllowedIPs("0.0.0.0/0, ::/0")
+                .parsePersistentKeepalive("25")
+
+            val config = Config.Builder()
+                .setInterface(ifaceBuilder.build())
+                .addPeer(peerBuilder.build())
+                .build()
+
+            if (backend == null) {
+                backend = GoBackend(context.applicationContext)
+            }
+
+            backend!!.setState(warpTunnel, Tunnel.State.UP, config)
+
+            p.edit()
+                .putBoolean(KEY_ENABLED, true)
+                .putBoolean("warp_tunnel_active", true)
+                .apply()
+
+            currentStatus = WarpStatus.CONNECTED
+            statusCallback?.invoke(currentStatus, assignedIp)
+
+            postWarpNotification(context, assignedIp)
+
+            Result.success(Unit)
+        } catch (e: Exception) {
+            currentStatus = WarpStatus.ERROR
+            statusCallback?.invoke(WarpStatus.ERROR, e.message ?: "Unknown error")
+            Result.failure(e)
+        }
+    }
+
+    /** Stop the GoBackend WireGuard tunnel. */
+    fun stopWarpTunnel(context: Context) {
+        try {
+            backend?.setState(warpTunnel, Tunnel.State.DOWN, null)
+        } catch (e: Exception) { /* ignore */ }
+        backend = null
+        prefs(context).edit()
+            .putBoolean(KEY_ENABLED, false)
+            .putBoolean("warp_tunnel_active", false)
+            .apply()
+        currentStatus = WarpStatus.DISABLED
+        statusCallback?.invoke(WarpStatus.DISABLED, "")
+        cancelWarpNotification(context)
+    }
+
+    // ── Notification helpers ────────────────────────────────────────────────
+
+    private fun postWarpNotification(context: Context, assignedIp: String) {
+        try {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            val openIntent = PendingIntent.getActivity(
+                context, WARP_NOTIF_ID,
+                Intent(context, Class.forName("com.valente.shieldos.MainActivity")),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notif = NotificationCompat.Builder(context, "shield_service")
+                .setContentTitle("WARP Active | IP Hidden")
+                .setContentText("Traffic routed via Cloudflare (no-logs). WARP IP: $assignedIp")
+                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setContentIntent(openIntent)
+                .setOngoing(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+            nm.notify(WARP_NOTIF_ID, notif)
+        } catch (e: Exception) { /* ignore */ }
+    }
+
+    private fun cancelWarpNotification(context: Context) {
+        try {
+            context.getSystemService(NotificationManager::class.java)?.cancel(WARP_NOTIF_ID)
+        } catch (e: Exception) { /* ignore */ }
+    }
+
+    // ── Config helpers (kept for compatibility) ─────────────────────────────
+
     fun buildWgConfig(
         privateKey: String,
         assignedIp: String,
@@ -147,6 +298,7 @@ object WarpManager {
         } catch (e: Exception) { "Unknown" }
     }
 
+    /** Legacy: sets prefs flags only (no actual tunnel). Kept for compat. */
     fun startTunnel(context: Context) {
         val p = prefs(context)
         val assignedIp = p.getString(KEY_ASSIGNED_IP, "172.16.0.2") ?: "172.16.0.2"
@@ -158,6 +310,7 @@ object WarpManager {
         statusCallback?.invoke(WarpStatus.CONNECTED, assignedIp)
     }
 
+    /** Legacy: clears prefs flags only. Kept for compat. */
     fun stopTunnel(context: Context) {
         prefs(context).edit()
             .putBoolean(KEY_ENABLED, false)
