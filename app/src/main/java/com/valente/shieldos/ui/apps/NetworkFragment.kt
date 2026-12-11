@@ -81,6 +81,11 @@ class NetworkFragment : Fragment() {
                     val app = requireContext().applicationContext as ShieldOSApplication
                     app.database.networkEventDao().getRecent(100).collect { events ->
                         networkEventAdapter.submitList(events)
+                        // Collapse the empty list so the message sits under its header
+                        _binding?.rvNetworkEvents?.visibility =
+                            if (events.isEmpty()) View.GONE else View.VISIBLE
+                        _binding?.tvEmptyNetworkEvents?.visibility =
+                            if (events.isEmpty()) View.VISIBLE else View.GONE
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e

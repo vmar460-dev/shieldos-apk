@@ -97,6 +97,7 @@ class DashboardFragment : Fragment() {
             layoutManager = LinearLayoutManager(requireContext())
             adapter = threatAdapter
         }
+        binding.rvThreats.itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator()
     }
 
     private fun setupButtons() {
@@ -124,7 +125,18 @@ class DashboardFragment : Fragment() {
             Snackbar.make(binding.root, "Press and hold to activate panic mode", Snackbar.LENGTH_SHORT).show()
         }
         binding.btnPanic.setOnLongClickListener {
-            activatePanicMode()
+            try {
+                android.app.AlertDialog.Builder(requireContext())
+                    .setTitle("🚨 Activate Panic Mode?")
+                    .setMessage("This will start the network monitor, attempt to lock the screen if Device Admin is enabled, and send an SMS to your panic contact.")
+                    .setPositiveButton("ACTIVATE") { _, _ ->
+                        if (_binding != null) activatePanicMode()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            } catch (e: Exception) {
+                activatePanicMode()
+            }
             true
         }
         binding.btnViewHistory.setOnClickListener {

@@ -80,9 +80,9 @@ class AppListFragment : Fragment() {
         val pkg = packageName.lowercase()
         return when {
             pkg.startsWith("com.android.") || pkg.startsWith("com.google.android.") -> "System"
-            listOf("bank","pay","wallet","finance","cash","credit").any { pkg.contains(it) } -> "Banking"
-            listOf("message","chat","talk","sms","messenger","signal","whatsapp","telegram").any { pkg.contains(it) } -> "Messaging"
-            listOf("browser","chrome","firefox","safari","opera","edge").any { pkg.contains(it) } -> "Browser"
+            listOf("bank","pay","wallet","finance","cash","credit","chase","wellsfargo","barclays","hsbc","revolut").any { pkg.contains(it) } -> "Banking"
+            listOf("message","chat","talk","sms","messenger","signal","whatsapp","telegram","discord","slack","viber").any { pkg.contains(it) } -> "Messaging"
+            listOf("browser","chrome","firefox","safari","opera","edge","brave","duckduck").any { pkg.contains(it) } -> "Browser"
             listOf("camera","photo","gallery","picture","snap").any { pkg.contains(it) } -> "Camera/Photos"
             listOf("shop","amazon","ebay","store","market","commerce").any { pkg.contains(it) } -> "Shopping"
             listOf("social","facebook","instagram","twitter","tiktok","linkedin","reddit").any { pkg.contains(it) } -> "Social Media"
@@ -90,6 +90,7 @@ class AppListFragment : Fragment() {
             listOf("music","spotify","podcast","audio","sound").any { pkg.contains(it) } -> "Media"
             listOf("vpn","security","antivirus","protect").any { pkg.contains(it) } -> "Security"
             listOf("mail","email","gmail","outlook").any { pkg.contains(it) } -> "Email"
+            listOf("systemui","launcher","settings").any { pkg.contains(it) } -> "System"
             else -> "Utility"
         }
     }

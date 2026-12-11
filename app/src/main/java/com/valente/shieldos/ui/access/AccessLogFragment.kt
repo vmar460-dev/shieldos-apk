@@ -35,7 +35,12 @@ class AccessLogFragment : Fragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.accessLogs.collect { adapter.submitList(it) }
+                viewModel.accessLogs.collect { logs ->
+                    adapter.submitList(logs)
+                    // The list is match_parent, so hide it to let the empty message show
+                    binding.rvAccessLog.visibility = if (logs.isEmpty()) View.GONE else View.VISIBLE
+                    binding.tvEmptyAccess.visibility = if (logs.isEmpty()) View.VISIBLE else View.GONE
+                }
             }
         }
         viewModel.loadAccessLogs(requireContext())

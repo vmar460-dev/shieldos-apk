@@ -169,6 +169,12 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(this, SignatureImportActivity::class.java))
             } catch (e: Exception) { /* ignore */ }
         }
+        // Export lives on the same screen as import
+        binding.btnExportSignatures.setOnClickListener {
+            try {
+                startActivity(Intent(this, SignatureImportActivity::class.java))
+            } catch (e: Exception) { /* ignore */ }
+        }
     }
 
     private fun requestSmsPermissionIfNeeded() {

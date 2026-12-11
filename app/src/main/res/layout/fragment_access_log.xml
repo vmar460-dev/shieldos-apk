@@ -22,4 +22,15 @@
         android:clipToPadding="false"
         android:paddingBottom="8dp" />
 
+    <TextView
+        android:id="@+id/tvEmptyAccess"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="40dp"
+        android:gravity="center"
+        android:text="No recent camera or mic access detected"
+        android:textColor="#8E8E93"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
 </LinearLayout>

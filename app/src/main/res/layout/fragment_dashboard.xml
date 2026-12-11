@@ -238,15 +238,18 @@
         <!-- Panic button (long-press) -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnPanic"
+            style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="60dp"
             android:layout_marginTop="8dp"
             android:text="@string/panic_button"
-            android:textColor="#FFFFFF"
+            android:textColor="#FF3B30"
             android:textSize="18sp"
             android:textStyle="bold"
-            app:backgroundTint="#FF3B30"
-            app:cornerRadius="14dp" />
+            app:backgroundTint="@android:color/transparent"
+            app:cornerRadius="14dp"
+            app:strokeColor="#FF3B30"
+            app:strokeWidth="2dp" />
 
     </LinearLayout>
 

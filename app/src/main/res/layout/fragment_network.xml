@@ -77,6 +77,17 @@
         android:clipToPadding="false"
         android:paddingBottom="8dp" />
 
+    <TextView
+        android:id="@+id/tvEmptyNetworkEvents"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:gravity="center"
+        android:text="No connections recorded yet.\nEnable Network Monitor in Settings."
+        android:textColor="#8E8E93"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
     <!-- Original network info (VPN monitor statistics) -->
     <TextView
         android:layout_width="match_parent"

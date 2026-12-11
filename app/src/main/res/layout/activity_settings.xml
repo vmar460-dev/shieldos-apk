@@ -173,6 +173,14 @@
                 android:layout_marginTop="8dp"
                 android:text="@string/import_signatures" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnExportSignatures"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Export Signatures" />
+
         </LinearLayout>
     </ScrollView>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>
