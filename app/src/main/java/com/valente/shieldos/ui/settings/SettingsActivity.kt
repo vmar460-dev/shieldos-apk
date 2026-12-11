@@ -118,7 +118,23 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchVpnMonitor.setOnCheckedChangeListener { _, isChecked ->
             if (isLoadingSettings) return@setOnCheckedChangeListener
             if (isChecked) {
-                // Explain what's about to happen before the system dialog
+                // Check if another VPN (e.g. Mullvad) is already active
+                val cm = getSystemService(android.net.ConnectivityManager::class.java)
+                val activeNetwork = cm?.activeNetwork
+                val hasVpn = cm?.getNetworkCapabilities(activeNetwork)
+                    ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+
+                if (hasVpn) {
+                    binding.switchVpnMonitor.isChecked = false
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("Another VPN is Active")
+                        .setMessage("A VPN (like Mullvad) is already running on your phone.\n\nAndroid only allows one VPN at a time, so Templar Shield's Network Monitor cannot activate alongside it.\n\nOptions:\n• Disable Mullvad temporarily → then enable Network Monitor here\n• Or leave Mullvad ON — Templar Shield will still scan apps, clipboard, camera/mic and threats without the network tap")
+                        .setPositiveButton("OK", null)
+                        .show()
+                    return@setOnCheckedChangeListener
+                }
+
+                // No other VPN — explain what's about to happen before the system dialog
                 androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle("Network Monitor")
                     .setMessage("Android will now ask permission to create a VPN connection.\n\nThis VPN stays ONLY on your phone — no data goes to any server. It lets Templar Shield see what your apps are doing on the network.\n\nTap OK on the next screen to allow it.")
