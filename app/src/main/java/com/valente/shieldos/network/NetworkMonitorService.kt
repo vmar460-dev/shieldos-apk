@@ -606,12 +606,20 @@ class NetworkMonitorService : VpnService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val torActive = prefs.getBoolean("tor_routing_enabled", false) && isOrbotInstalled()
+        val torEnabled = prefs.getBoolean("tor_routing_enabled", false)
+        val torActive = torEnabled
         val quantumActive = prefs.getBoolean("quantum_resistant_enabled", false)
         val dnsLeakActive = prefs.getBoolean("dns_leak_protection", true)
         val daitaActive = prefs.getBoolean("daita_enabled", false)
         val features = StringBuilder("Monitoring connections")
-        if (torActive) features.insert(0, "Tor • ")
+        if (torEnabled) {
+            val torLabel = when {
+                TorManager.isRunning() -> "Tor Connected"
+                TorManager.bootstrapPercent > 0 -> "Tor ${TorManager.bootstrapPercent}%"
+                else -> "Tor Starting"
+            }
+            features.insert(0, "$torLabel • ")
+        }
         if (quantumActive) features.insert(0, "Quantum • ")
         if (dnsLeakActive) features.append(" • DNS Protected")
         if (daitaActive) features.append(" • DAITA")

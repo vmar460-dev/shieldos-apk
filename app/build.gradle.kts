@@ -12,8 +12,8 @@ android {
         applicationId = "com.valente.shieldos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "3.0.4"
+        versionCode = 23
+        versionName = "3.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -97,6 +97,10 @@ dependencies {
     // v3.0: post-quantum crypto + encrypted prefs
     implementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
     implementation("androidx.security:security-crypto:1.0.0")
+
+    // Embedded Tor
+    implementation("info.guardianproject:tor-android:0.4.8.11")
+    implementation("info.guardianproject:jtorctl:0.4.5.7")
 
     // Test
     testImplementation("junit:junit:4.13.2")

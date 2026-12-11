@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
 import com.valente.shieldos.ShieldDeviceAdminReceiver
 import com.valente.shieldos.core.AppMode
 import com.valente.shieldos.core.ModeManager
@@ -22,6 +23,7 @@ import com.valente.shieldos.databinding.ActivitySettingsBinding
 import com.valente.shieldos.network.NetworkMonitorService
 import com.valente.shieldos.network.QuantumCrypto
 import com.valente.shieldos.network.ShadowsocksClient
+import com.valente.shieldos.network.TorManager
 import com.valente.shieldos.service.LocalAIBotService
 import com.valente.shieldos.service.ScanWorker
 import com.valente.shieldos.ui.signatures.SignatureImportActivity
@@ -329,33 +331,50 @@ class SettingsActivity : AppCompatActivity() {
             prefs.edit().putBoolean("auto_connect_enabled", isChecked).apply()
         }
 
-        // Tor: needs Orbot
+        // Tor: bundled directly
         binding.switchTorRouting.setOnCheckedChangeListener { _, isChecked ->
             if (isLoadingSettings) return@setOnCheckedChangeListener
-            if (isChecked && !isOrbotInstalled()) {
-                isLoadingSettings = true
-                binding.switchTorRouting.isChecked = false
-                isLoadingSettings = false
+            if (isChecked) {
+                prefs.edit().putBoolean("tor_routing_enabled", true).apply()
+                val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("Starting Tor")
+                    .setMessage("Connecting to the Tor network...\nThis may take 30-60 seconds on first run.")
+                    .setCancelable(false)
+                    .create()
+                dialog.show()
+                TorManager.onBootstrapProgress = { pct, msg ->
+                    runOnUiThread {
+                        try { dialog.setMessage("$msg\n$pct%") } catch (e: Exception) { /* ignore */ }
+                    }
+                }
+                TorManager.onReady = {
+                    TorManager.onReady = null; TorManager.onError = null; TorManager.onBootstrapProgress = null
+                    runOnUiThread {
+                        try { dialog.dismiss() } catch (e: Exception) { /* ignore */ }
+                        Toast.makeText(this, "Tor connected", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                TorManager.onError = { msg ->
+                    TorManager.onReady = null; TorManager.onError = null; TorManager.onBootstrapProgress = null
+                    runOnUiThread {
+                        try { dialog.dismiss() } catch (e: Exception) { /* ignore */ }
+                        isLoadingSettings = true
+                        binding.switchTorRouting.isChecked = false
+                        isLoadingSettings = false
+                        prefs.edit().putBoolean("tor_routing_enabled", false).apply()
+                        try {
+                            androidx.appcompat.app.AlertDialog.Builder(this)
+                                .setTitle("Tor Failed")
+                                .setMessage(msg)
+                                .setPositiveButton("OK", null).show()
+                        } catch (e: Exception) { /* ignore */ }
+                    }
+                }
+                TorManager.start(this, lifecycleScope)
+            } else {
                 prefs.edit().putBoolean("tor_routing_enabled", false).apply()
-                try {
-                    androidx.appcompat.app.AlertDialog.Builder(this)
-                        .setTitle("Orbot Required")
-                        .setMessage("Tor routing needs the Orbot app (from the Tor Project).\n\nInstall Orbot, then enable this switch again.")
-                        .setPositiveButton("Get Orbot") { _, _ ->
-                            try {
-                                startActivity(
-                                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://orbot.app/download"))
-                                )
-                            } catch (e: Exception) {
-                                Toast.makeText(this, "Could not open browser", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        .setNegativeButton("Cancel", null)
-                        .show()
-                } catch (e: Exception) { /* ignore */ }
-                return@setOnCheckedChangeListener
+                TorManager.stop()
             }
-            prefs.edit().putBoolean("tor_routing_enabled", isChecked).apply()
         }
 
         // Anti-censorship: probe the endpoint list off the main thread
