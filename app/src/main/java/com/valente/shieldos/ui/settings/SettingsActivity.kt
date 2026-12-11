@@ -131,6 +131,16 @@ class SettingsActivity : AppCompatActivity() {
         binding.etMtu.setText(prefs.getInt("vpn_mtu", 1280).toString())
 
         isLoadingSettings = false
+
+        // Update Device Admin button label based on current state
+        try {
+            val admin = ComponentName(this, ShieldDeviceAdminReceiver::class.java)
+            val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+            binding.btnDeviceAdmin.text = if (dpm.isAdminActive(admin))
+                "Disable Device Admin (tap to remove)"
+            else
+                "Enable Device Admin (panic lock)"
+        } catch (e: Exception) { /* ignore */ }
     }
 
     private fun setupListeners() {
@@ -228,7 +238,17 @@ class SettingsActivity : AppCompatActivity() {
                 val admin = ComponentName(this, ShieldDeviceAdminReceiver::class.java)
                 val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
                 if (dpm.isAdminActive(admin)) {
-                    Toast.makeText(this, "Device admin is already enabled", Toast.LENGTH_SHORT).show()
+                    // Already enabled — offer to disable so user can uninstall if needed
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("Disable Device Admin")
+                        .setMessage("Disabling Device Admin removes the ability to lock your screen during Panic Mode.\n\nYou'll need to disable it if you want to uninstall Templar Shield.\n\nDisable it now?")
+                        .setPositiveButton("Disable") { _, _ ->
+                            dpm.removeActiveAdmin(admin)
+                            binding.btnDeviceAdmin.text = "Enable Device Admin (panic lock)"
+                            Toast.makeText(this, "Device Admin disabled — app can now be uninstalled", Toast.LENGTH_LONG).show()
+                        }
+                        .setNegativeButton("Keep Enabled", null)
+                        .show()
                 } else {
                     startActivity(
                         Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
