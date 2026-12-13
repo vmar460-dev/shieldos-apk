@@ -26,12 +26,12 @@ class ThreatRepository(
     suspend fun upsertThreats(threats: List<Threat>) {
         // Get all acknowledged (packageName, title) combos so we don't re-surface dismissed threats
         val acknowledgedKeys = threatDao.getAcknowledgedPackageAndTitles()
-            .map { it.first to it.second }
+            .map { it.packageName to it.title }
             .toSet()
 
         // Also get currently active threats to avoid exact duplicates
         val activeKeys = threatDao.getActivePackageAndTitles()
-            .map { it.first to it.second }
+            .map { it.packageName to it.title }
             .toSet()
 
         val toInsert = threats
