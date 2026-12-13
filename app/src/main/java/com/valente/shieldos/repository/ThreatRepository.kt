@@ -24,7 +24,26 @@ class ThreatRepository(
         .map { list -> list.map { Threat.fromEntity(it) } }
 
     suspend fun upsertThreats(threats: List<Threat>) {
-        threatDao.insertAll(threats.map { it.toEntity() })
+        // Get all acknowledged (packageName, title) combos so we don't re-surface dismissed threats
+        val acknowledgedKeys = threatDao.getAcknowledgedPackageAndTitles()
+            .map { it.first to it.second }
+            .toSet()
+
+        // Also get currently active threats to avoid exact duplicates
+        val activeKeys = threatDao.getActivePackageAndTitles()
+            .map { it.first to it.second }
+            .toSet()
+
+        val toInsert = threats
+            .map { it.toEntity() }
+            .filter { entity ->
+                val key = entity.packageName to entity.title
+                key !in acknowledgedKeys && key !in activeKeys
+            }
+
+        if (toInsert.isNotEmpty()) {
+            threatDao.insertAll(toInsert)
+        }
     }
 
     suspend fun upsert(threat: Threat) {

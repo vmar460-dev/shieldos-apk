@@ -3,6 +3,9 @@ package com.valente.shieldos.db
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
+/** Lightweight projection used to check for duplicate/acknowledged threats. */
+data class PackageTitle(val packageName: String, val title: String)
+
 @Dao
 interface ThreatDao {
 
@@ -62,6 +65,12 @@ interface ThreatDao {
 
     @Query("DELETE FROM threats WHERE isAcknowledged = 1 AND acknowledgedAt < :ts")
     suspend fun deleteAcknowledgedOlderThan(ts: Long)
+
+    @Query("SELECT packageName, title FROM threats WHERE isAcknowledged = 1")
+    suspend fun getAcknowledgedPackageAndTitles(): List<PackageTitle>
+
+    @Query("SELECT packageName, title FROM threats WHERE isAcknowledged = 0")
+    suspend fun getActivePackageAndTitles(): List<PackageTitle>
 
     @Query("DELETE FROM threats WHERE isAcknowledged = 0 AND timestamp < :ts AND packageName = 'system'")
     suspend fun deleteTransientBefore(ts: Long)
