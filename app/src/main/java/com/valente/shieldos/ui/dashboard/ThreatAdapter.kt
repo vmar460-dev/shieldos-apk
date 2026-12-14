@@ -11,7 +11,8 @@ import com.valente.shieldos.model.Threat
 import com.valente.shieldos.model.ThreatSeverity
 
 class ThreatAdapter(
-    private val onAcknowledge: (Threat) -> Unit
+    private val onAcknowledge: (Threat) -> Unit,
+    private val onAcknowledgeAll: (Threat) -> Unit = {}
 ) : ListAdapter<Threat, ThreatAdapter.ThreatViewHolder>(DIFF_CALLBACK) {
 
     inner class ThreatViewHolder(private val binding: ItemThreatBinding) :
@@ -44,13 +45,35 @@ class ThreatAdapter(
             binding.indicatorBar.setBackgroundColor(color)
 
             binding.btnAcknowledge.setOnClickListener {
-                binding.btnAcknowledge.isEnabled = false
-                // Fade the card out, THEN acknowledge (which removes it from the list)
-                binding.root.animate()
-                    .alpha(0f)
-                    .setDuration(300)
-                    .withEndAction { onAcknowledge(threat) }
-                    .start()
+                val appName = threat.appName.ifBlank { threat.packageName }
+                // Count how many OTHER active threats exist for this same app
+                val othersCount = currentList.count {
+                    it.packageName == threat.packageName && it.id != threat.id
+                }
+
+                if (othersCount > 0) {
+                    // Offer to dismiss just this one OR all from this app
+                    androidx.appcompat.app.AlertDialog.Builder(binding.root.context)
+                        .setTitle("Acknowledge threat")
+                        .setMessage("$appName has $othersCount other active alert(s). Dismiss just this one, or all alerts from $appName?")
+                        .setPositiveButton("All from $appName") { _, _ ->
+                            binding.btnAcknowledge.isEnabled = false
+                            binding.root.animate().alpha(0f).setDuration(300)
+                                .withEndAction { onAcknowledgeAll(threat) }.start()
+                        }
+                        .setNegativeButton("Just this one") { _, _ ->
+                            binding.btnAcknowledge.isEnabled = false
+                            binding.root.animate().alpha(0f).setDuration(300)
+                                .withEndAction { onAcknowledge(threat) }.start()
+                        }
+                        .setNeutralButton("Cancel", null)
+                        .show()
+                } else {
+                    // Only one threat from this app — dismiss directly
+                    binding.btnAcknowledge.isEnabled = false
+                    binding.root.animate().alpha(0f).setDuration(300)
+                        .withEndAction { onAcknowledge(threat) }.start()
+                }
             }
         }
     }

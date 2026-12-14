@@ -77,6 +77,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { app.repository.acknowledgeThreat(id) }
     }
 
+    fun acknowledgeByPackage(packageName: String) {
+        viewModelScope.launch { app.repository.acknowledgeByPackage(packageName) }
+    }
+
     fun restoreThreat(id: Long) {
         viewModelScope.launch { app.repository.restoreThreat(id) }
     }

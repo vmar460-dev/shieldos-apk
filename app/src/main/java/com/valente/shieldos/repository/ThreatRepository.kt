@@ -46,6 +46,10 @@ class ThreatRepository(
         }
     }
 
+    suspend fun acknowledgeByPackage(packageName: String) {
+        threatDao.acknowledgeAllByPackage(packageName, System.currentTimeMillis())
+    }
+
     suspend fun upsert(threat: Threat) {
         threatDao.insert(threat.toEntity())
     }

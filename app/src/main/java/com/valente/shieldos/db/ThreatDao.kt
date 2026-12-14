@@ -66,6 +66,9 @@ interface ThreatDao {
     @Query("DELETE FROM threats WHERE isAcknowledged = 1 AND acknowledgedAt < :ts")
     suspend fun deleteAcknowledgedOlderThan(ts: Long)
 
+    @Query("UPDATE threats SET isAcknowledged = 1, acknowledgedAt = :timestamp WHERE packageName = :packageName AND isAcknowledged = 0")
+    suspend fun acknowledgeAllByPackage(packageName: String, timestamp: Long)
+
     @Query("SELECT packageName, title FROM threats WHERE isAcknowledged = 1")
     suspend fun getAcknowledgedPackageAndTitles(): List<PackageTitle>
 

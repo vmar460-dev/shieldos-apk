@@ -89,10 +89,16 @@ class DashboardFragment : Fragment() {
     }
 
     private fun setupRecyclerView() {
-        threatAdapter = ThreatAdapter { threat ->
-            // Adapter fades the card out first, then invokes this callback
-            viewModel.acknowledgeThreat(threat.id)
-        }
+        threatAdapter = ThreatAdapter(
+            onAcknowledge = { threat ->
+                // Single threat dismissed
+                viewModel.acknowledgeThreat(threat.id)
+            },
+            onAcknowledgeAll = { threat ->
+                // Dismiss every active threat from this app — never shows again
+                viewModel.acknowledgeByPackage(threat.packageName)
+            }
+        )
         binding.rvThreats.apply {
             layoutManager = LinearLayoutManager(requireContext())
             adapter = threatAdapter
