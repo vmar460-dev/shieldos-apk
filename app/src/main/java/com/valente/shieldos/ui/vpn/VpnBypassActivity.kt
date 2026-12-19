@@ -85,6 +85,49 @@ class VpnBypassActivity : AppCompatActivity() {
             val label = adapter.toggleSort()
             binding.btnSortToggle.text = label
         }
+
+        // Bypass ALL installed (non-system) apps
+        binding.btnBypassAll.setOnClickListener {
+            lifecycleScope.launch {
+                val allPackages = withContext(Dispatchers.IO) {
+                    try {
+                        packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+                            .filter { appInfo ->
+                                (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) == 0
+                            }
+                            .map { it.packageName }
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+                }
+                val count = allPackages.size
+                // Merge into SharedPreferences bypass list directly
+                val existing = loadBypassSet().toMutableSet()
+                existing.addAll(allPackages)
+                val json = JSONArray(existing.toList()).toString()
+                prefs.edit().putString(PREF_BYPASS_LIST, json).apply()
+                // Reload UI
+                val items = withContext(Dispatchers.IO) { loadApps() }
+                adapter.setFullList(items)
+                updateBypassBadge()
+                Toast.makeText(
+                    this@VpnBypassActivity,
+                    "✓ All $count apps will bypass the VPN — tap Save",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+        // Clear bypass list
+        binding.btnClearBypass.setOnClickListener {
+            prefs.edit().remove(PREF_BYPASS_LIST).apply()
+            lifecycleScope.launch {
+                val items = withContext(Dispatchers.IO) { loadApps() }
+                adapter.setFullList(items)
+                updateBypassBadge()
+            }
+            Toast.makeText(this, "Bypass list cleared", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun updateBypassBadge() {

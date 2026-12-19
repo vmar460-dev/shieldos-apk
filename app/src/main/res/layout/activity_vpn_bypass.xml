@@ -144,6 +144,33 @@
             </LinearLayout>
         </HorizontalScrollView>
 
+        <!-- Bypass ALL / Clear buttons -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
+            android:paddingBottom="4dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnBypassAll"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="⚡ Bypass ALL installed apps (recommended)"
+                android:textSize="11sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnClearBypass"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Clear bypass list"
+                android:textSize="11sp" />
+
+        </LinearLayout>
+
         <!-- Quick select + Sort row -->
         <LinearLayout
             android:layout_width="match_parent"
