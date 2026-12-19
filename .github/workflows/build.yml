@@ -9,6 +9,8 @@ jobs:
   build:
     name: Build & Sign Release APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout code
@@ -49,10 +51,22 @@ jobs:
           ls -lh TemplarShield.apk
           $ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner verify --verbose TemplarShield.apk | head -5
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: TemplarShield-apk
-          path: TemplarShield.apk
-          if-no-files-found: error
-          retention-days: 90
+      - name: Get version name
+        id: version
+        run: |
+          VERSION=$(grep versionName app/build.gradle.kts | grep -o '"[^"]*"' | tr -d '"')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Delete old release if exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release delete "latest-build" --yes 2>/dev/null || true
+
+      - name: Create GitHub Release with APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "latest-build" TemplarShield.apk \
+            --title "Templar Shield v${{ steps.version.outputs.version }}" \
+            --notes "Auto-built from commit ${{ github.sha }}" \
+            --latest
