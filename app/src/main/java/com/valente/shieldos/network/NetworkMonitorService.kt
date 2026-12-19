@@ -157,7 +157,9 @@ class NetworkMonitorService : VpnService() {
         val builder = Builder()
             .setSession("ShieldOS Monitor")
             .addAddress("10.0.0.2", 32)
-            .addDnsServer("8.8.8.8")
+            .addDnsServer("1.1.1.1")   // Cloudflare — primary
+            .addDnsServer("9.9.9.9")   // Quad9 — fallback
+            .addDnsServer("8.8.8.8")   // Google — last resort (better than nothing)
             .setMtu(mtu)
 
         // Use WARP-assigned IP as additional VPN address when WARP tunnel is connected
@@ -224,7 +226,15 @@ class NetworkMonitorService : VpnService() {
             "com.ubercab",                      // Uber
             "com.paypal.android.p2pmobile",    // PayPal
             "com.chase.sig.android",            // Chase Bank
-            "com.bankofamerica.digitalbanking" // Bank of America
+            "com.bankofamerica.digitalbanking", // Bank of America
+            // Browsers — always bypass so they always work
+            "com.duckduckgo.mobile.android",    // DuckDuckGo browser
+            "us.spotco.fennec_dos",             // Mull browser
+            "org.mozilla.fennec_fdroid",        // Firefox (F-Droid)
+            "org.mozilla.focus",                // Firefox Focus
+            "com.brave.browser",                // Brave
+            "com.microsoft.bing",               // Bing
+            "org.chromium.chrome"               // Chromium
         )
         for (pkg in autoBypass) {
             try { builder.addDisallowedApplication(pkg) } catch (e: Exception) { /* not installed */ }
@@ -494,11 +504,14 @@ class NetworkMonitorService : VpnService() {
             }
         }
 
-        // DoH failed: answer NXDOMAIN rather than letting the query leave in plaintext
+        // DoH failed: fall back to system DNS instead of blocking (prevents total connectivity loss)
         if (dnsLeakProtection && useDoh) {
-            val nxResponse = craftNxdomainResponse(dnsPayload)
-            writeUdpResponse(outputStream, rawPacket, ipHeaderLen, nxResponse)
-            return true
+            // Only block if explicitly configured — default is to fall through to system DNS
+            if (prefs.getBoolean("strict_dns_block_on_doh_fail", false)) {
+                val nxResponse = craftNxdomainResponse(dnsPayload)
+                writeUdpResponse(outputStream, rawPacket, ipHeaderLen, nxResponse)
+                return true
+            }
         }
         return false
     }
