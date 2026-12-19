@@ -63,8 +63,8 @@ class NetworkMonitorService : VpnService() {
 
     private val dohClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
+            .connectTimeout(2, TimeUnit.SECONDS)   // fail fast — don't block DNS for 5s
+            .readTimeout(3, TimeUnit.SECONDS)
             .build()
     }
 
@@ -341,7 +341,10 @@ class NetworkMonitorService : VpnService() {
         val dnsProvider = prefs.getString("dns_provider", "cloudflare") ?: "cloudflare"
         val useDoh = dnsProvider != "system"
         val daitaEnabled = prefs.getBoolean("daita_enabled", false)
-        val dnsLeakProtection = prefs.getBoolean("dns_leak_protection", true)
+        // dns_leak_protection default is FALSE — apps work normally.
+        // Users who want strict DNS-over-HTTPS can enable it in settings.
+        // When OFF: DNS queries pass through normally (no NXDOMAIN on DoH failure).
+        val dnsLeakProtection = prefs.getBoolean("dns_leak_protection", false)
         val daitaRandom = java.util.Random()
         var packetCount = 0
 
@@ -805,7 +808,7 @@ class NetworkMonitorService : VpnService() {
         val torEnabled = prefs.getBoolean("tor_routing_enabled", false)
         val torActive = torEnabled
         val quantumActive = prefs.getBoolean("quantum_resistant_enabled", false)
-        val dnsLeakActive = prefs.getBoolean("dns_leak_protection", true)
+        val dnsLeakActive = prefs.getBoolean("dns_leak_protection", false)
         val daitaActive = prefs.getBoolean("daita_enabled", false)
         val warpConnected = WarpManager.currentStatus == WarpManager.WarpStatus.CONNECTED
         val combinedModeActive = prefs.getBoolean("warp_combined_mode", false) && warpLocalProxy != null
