@@ -342,9 +342,18 @@ class LocalAIBotService : LifecycleService() {
             .build()
     }
 
-    // Android 15+ limits dataSync foreground services to 6h/day; stop cleanly instead of crashing
+    // Android 15+ limits dataSync foreground services to 6h/day; restart instead of dying
     override fun onTimeout(startId: Int, fgsType: Int) {
-        stopSelf()
+        // Schedule a restart before we stop, so the service comes back immediately
+        val restartIntent = Intent(this, LocalAIBotService::class.java)
+        val pi = android.app.PendingIntent.getService(
+            this, 0, restartIntent,
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val am = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+        am.set(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            android.os.SystemClock.elapsedRealtime() + 2000L, pi)
+        stopSelf(startId)
     }
 
     override fun onDestroy() {

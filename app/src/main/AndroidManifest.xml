@@ -112,7 +112,7 @@
 
         <!-- Local AI bot -->
         <service android:name=".service.LocalAIBotService" android:exported="false"
-            android:foregroundServiceType="dataSync" android:stopWithTask="false" />
+            android:foregroundServiceType="specialUse" android:stopWithTask="false" />
 
         <activity android:name=".ui.signatures.SignatureImportActivity" android:exported="false" android:label="Import Signatures" />
 
