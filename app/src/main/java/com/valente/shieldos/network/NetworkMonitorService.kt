@@ -199,42 +199,88 @@ class NetworkMonitorService : VpnService() {
 
         // Auto-bypass: proxy/VPN apps that need direct access to work
         val autoBypass = listOf(
-            "net.mullvad.mullvadvpn",           // Mullvad
-            "com.shadowsocks",                   // ShadowSocks
-            "com.github.shadowsocks",            // ShadowSocks by Max Lv
-            "com.v2ray.ang",                     // V2Ray
-            "org.torproject.android",            // Orbot (Tor)
-            "org.torproject.torbrowser",         // Tor Browser
-            "com.wireguard.android",             // WireGuard
-            "de.blinkt.openvpn",                 // OpenVPN
-            "com.expressvpn.vpn",               // ExpressVPN
-            "com.nordvpn.android",              // NordVPN
-            "com.privateinternetaccess.android", // PIA VPN
-            // Popular apps that need direct access
-            "com.openai.chatgpt",               // ChatGPT
-            "com.openai.android",               // ChatGPT (alt)
-            "com.google.android.gm",            // Gmail
-            "com.google.android.apps.maps",     // Google Maps
-            "com.google.android.youtube",       // YouTube
-            "com.android.chrome",               // Chrome
-            "org.mozilla.firefox",              // Firefox
-            "com.microsoft.teams",              // Teams
-            "com.microsoft.outlook",            // Outlook
-            "com.zoom.videomeetings",           // Zoom
-            "com.netflix.mediaclient",          // Netflix
-            "com.spotify.music",                // Spotify
-            "com.ubercab",                      // Uber
-            "com.paypal.android.p2pmobile",    // PayPal
-            "com.chase.sig.android",            // Chase Bank
-            "com.bankofamerica.digitalbanking", // Bank of America
-            // Browsers — always bypass so they always work
-            "com.duckduckgo.mobile.android",    // DuckDuckGo browser
-            "us.spotco.fennec_dos",             // Mull browser
-            "org.mozilla.fennec_fdroid",        // Firefox (F-Droid)
-            "org.mozilla.focus",                // Firefox Focus
-            "com.brave.browser",                // Brave
-            "com.microsoft.bing",               // Bing
-            "org.chromium.chrome"               // Chromium
+            // ── Other VPN/proxy apps (can't be double-tunneled) ───────────────
+            "net.mullvad.mullvadvpn",
+            "com.shadowsocks", "com.github.shadowsocks",
+            "com.v2ray.ang", "org.torproject.android", "org.torproject.torbrowser",
+            "com.wireguard.android", "de.blinkt.openvpn",
+            "com.expressvpn.vpn", "com.nordvpn.android", "com.privateinternetaccess.android",
+            "com.protonvpn.android", "com.tunnelbear.android", "com.windscribe.vpn",
+            // ── Browsers ─────────────────────────────────────────────────────
+            "com.android.chrome", "org.mozilla.firefox", "com.brave.browser",
+            "com.duckduckgo.mobile.android", "us.spotco.fennec_dos",
+            "org.mozilla.fennec_fdroid", "org.mozilla.focus", "org.chromium.chrome",
+            "com.microsoft.bing", "com.opera.browser", "com.opera.mini.native",
+            "com.sec.android.app.sbrowser",           // Samsung Internet
+            "com.UCMobile.intl",                      // UC Browser
+            // ── AI / Chat ─────────────────────────────────────────────────────
+            "com.openai.chatgpt", "com.openai.android",
+            "com.valente.hermeschat",                 // HermesChat itself
+            // ── Social / Messaging ────────────────────────────────────────────
+            "org.thoughtcrime.securesms",             // Signal
+            "org.telegram.messenger", "org.telegram.messenger.web",
+            "com.whatsapp", "com.whatsapp.w4b",
+            "com.facebook.orca",                      // Messenger
+            "com.facebook.katana",                    // Facebook
+            "com.instagram.android",                  // Instagram
+            "com.twitter.android", "com.X.android",  // X/Twitter
+            "com.snapchat.android",                   // Snapchat
+            "com.discord",                            // Discord
+            "com.reddit.frontpage",                   // Reddit
+            "com.linkedin.android",                   // LinkedIn
+            "com.tiktok.android",                     // TikTok
+            // ── Email ─────────────────────────────────────────────────────────
+            "com.google.android.gm",                  // Gmail
+            "com.microsoft.outlook",                  // Outlook
+            "eu.faircode.email",                      // FairEmail
+            "com.tutanota", "com.protonmail.protonmail",
+            // ── Maps / Navigation ─────────────────────────────────────────────
+            "com.google.android.apps.maps",
+            "app.organicmaps", "net.osmand", "net.osmand.plus",
+            "com.waze",
+            // ── Streaming ─────────────────────────────────────────────────────
+            "com.netflix.mediaclient",
+            "com.spotify.music",
+            "com.google.android.youtube",
+            "org.schabi.newpipe",                     // NewPipe
+            "com.amazon.avod.thirdpartyclient",       // Amazon Prime Video
+            "com.disney.disneyplus",                  // Disney+
+            "com.hbo.hbonow",                         // HBO Max
+            "com.apple.android.music",                // Apple Music
+            "com.soundcloud.android",                 // SoundCloud
+            "it.vfsfitvnm.vimusic",                   // InnerTune
+            // ── Video calls ───────────────────────────────────────────────────
+            "com.microsoft.teams",
+            "us.zoom.videomeetings",
+            "com.zoom.videomeetings",
+            "org.jitsi.meet",
+            "com.google.android.apps.meetings",
+            "com.google.android.apps.tachyon",
+            // ── Banking / Finance ─────────────────────────────────────────────
+            "com.chase.sig.android", "com.bankofamerica.digitalbanking",
+            "com.wellsfargo.mobile.app", "com.citibank.mobile",
+            "com.usbank.mobilebanking", "com.discover.mobile",
+            "com.paypal.android.p2pmobile", "com.venmo", "com.squareup.cash",
+            "com.robinhood.android", "com.coinbase.android",
+            // ── Shopping / Services ───────────────────────────────────────────
+            "com.amazon.mShop.android.shopping",
+            "com.ubercab", "com.lyft.android",
+            "com.grubhub.android", "com.doordash.driverapp",
+            "com.airbnb.android",
+            // ── Productivity ──────────────────────────────────────────────────
+            "com.microsoft.office.word", "com.microsoft.office.excel",
+            "com.microsoft.office.powerpoint", "com.microsoft.office.outlook",
+            "com.adobe.reader",
+            "com.dropbox.android", "com.google.android.apps.docs",
+            "com.google.android.apps.drive",
+            "com.slack", "com.atlassian.android.jira.core",
+            // ── System / essential ────────────────────────────────────────────
+            "com.android.vending",                    // Play Store
+            "com.aurora.store",                       // Aurora Store
+            "org.fdroid.fdroid",                      // F-Droid
+            "com.android.systemui", "com.android.settings",
+            "com.google.android.gms",                 // Play Services (keeps system working)
+            "com.google.android.gsf"                  // Google Services Framework
         )
         for (pkg in autoBypass) {
             try { builder.addDisallowedApplication(pkg) } catch (e: Exception) { /* not installed */ }

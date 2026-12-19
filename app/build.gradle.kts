@@ -12,8 +12,8 @@ android {
         applicationId = "com.valente.shieldos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "10.4.0"
+        versionCode = 38
+        versionName = "10.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
