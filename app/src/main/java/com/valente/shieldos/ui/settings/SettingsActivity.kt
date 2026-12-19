@@ -145,7 +145,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchKillSwitch.isChecked = prefs.getBoolean("kill_switch_enabled", false)
         binding.switchAdBlock.isChecked = prefs.getBoolean("ad_block_enabled", true)
 
-        val dnsKey = prefs.getString("dns_provider", "cloudflare") ?: "cloudflare"
+        val dnsKey = prefs.getString("dns_provider", "system") ?: "system"   // default: system DNS, no interception
         val dnsIdx = DNS_KEYS.indexOf(dnsKey).takeIf { it >= 0 } ?: 0
         binding.spinnerDnsProvider.setText(DNS_OPTIONS[dnsIdx], false)
         binding.layoutCustomDns.visibility = if (dnsKey == "custom") View.VISIBLE else View.GONE
@@ -159,7 +159,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchAntiCensorship.isChecked = prefs.getBoolean("anti_censorship_enabled", false)
         binding.switchQuantumResistant.isChecked = prefs.getBoolean("quantum_resistant_enabled", false)
         binding.switchAutoConnect.isChecked = prefs.getBoolean("auto_connect_enabled", false)
-        binding.switchDnsLeakProtection.isChecked = prefs.getBoolean("dns_leak_protection", true)
+        // DNS Leak Protection: OFF by default — turning this ON will break apps.
+        // Only turn ON if you specifically want all DNS encrypted (advanced users).
+        binding.switchDnsLeakProtection.isChecked = prefs.getBoolean("dns_leak_protection", false)
         binding.etMtu.setText(prefs.getInt("vpn_mtu", 1280).toString())
 
         // v4.0.0 new settings

@@ -154,12 +154,12 @@ class NetworkMonitorService : VpnService() {
         val ipv6TunnelEnabled = prefs.getBoolean("ipv6_tunnel_enabled", false)
         val mtu = prefs.getInt("vpn_mtu", 1280).coerceIn(1280, 1500)
 
+        // Use system DNS by default — do NOT set a custom DNS server.
+        // Setting 8.8.8.8 forces all DNS through Google even if user wants system DNS.
+        // Only add DNS servers when DoH provider is explicitly selected.
         val builder = Builder()
             .setSession("ShieldOS Monitor")
             .addAddress("10.0.0.2", 32)
-            .addDnsServer("1.1.1.1")   // Cloudflare — primary
-            .addDnsServer("9.9.9.9")   // Quad9 — fallback
-            .addDnsServer("8.8.8.8")   // Google — last resort (better than nothing)
             .setMtu(mtu)
 
         // Use WARP-assigned IP as additional VPN address when WARP tunnel is connected
@@ -338,7 +338,9 @@ class NetworkMonitorService : VpnService() {
         val buffer = ByteBuffer.allocate(32767)
         val dohEndpoint = getDohEndpoint()
         val adBlockEnabled = prefs.getBoolean("ad_block_enabled", true)
-        val dnsProvider = prefs.getString("dns_provider", "cloudflare") ?: "cloudflare"
+        // Default to "system" DNS — VPN monitors traffic but does NOT intercept DNS.
+        // This keeps all apps working. User can switch to cloudflare/quad9 in settings for DoH.
+        val dnsProvider = prefs.getString("dns_provider", "system") ?: "system"
         val useDoh = dnsProvider != "system"
         val daitaEnabled = prefs.getBoolean("daita_enabled", false)
         // dns_leak_protection default is FALSE — apps work normally.
