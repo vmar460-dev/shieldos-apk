@@ -100,7 +100,7 @@ class NetworkMonitorService : VpnService() {
     }
 
     private fun getDohEndpoint(): String {
-        return when (prefs.getString("dns_provider", "cloudflare")) {
+        return when (prefs.getString("dns_provider", "system")) {
             "quad9" -> DOH_QUAD9
             "nextdns" -> DOH_NEXTDNS
             "custom" -> prefs.getString("dns_custom_url", DOH_CLOUDFLARE) ?: DOH_CLOUDFLARE
